@@ -324,7 +324,7 @@ async def get_fires_nearby(
                     distance_km=round(dist, 1),
                 )
             )
-    nearby.sort(key=lambda x: x.distance_km or 999)
+    nearby.sort(key=lambda x: x.distance_km if x.distance_km is not None else 999)
     return nearby[:limit]
 
 

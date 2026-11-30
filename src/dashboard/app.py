@@ -18,12 +18,6 @@ WHO_THRESHOLDS = {"co": 4.0, "no2": 0.013, "o3": 0.051, "so2": 0.015}
 POLLUTANT_LABELS = {"no2": "NO₂", "o3": "O₃", "co": "CO", "so2": "SO₂"}
 SEVERITY_COLORS = {"critical": "#EF4444", "high": "#F97316", "medium": "#EAB308", "low": "#22C55E"}
 
-# OpenAQ has wrong coordinates for some Israeli stations — override with geocoded values
-STATION_COORD_FIXES: dict[str, tuple[float, float]] = {
-    "4938": (32.814, 34.996),  # עצמאות חיפה — Haifa, Hadar
-    "5923": (32.787, 35.019),  # נ.שאנן — Haifa, Neve Sha'anan
-    "6421": (30.933, 35.377),  # נאות הכיכר — Dead Sea, Arava
-}
 
 st.set_page_config(page_title="AirWatch", page_icon="🌬️", layout="wide")
 
@@ -36,10 +30,6 @@ def load_stations() -> pd.DataFrame:
     df["station_id"] = df["station_id"].astype(str)
     if "short_name" not in df.columns or df["short_name"].isna().all():
         df["short_name"] = df["name"].str.replace("תחנה:", "", regex=False)
-    for sid, (lat, lon) in STATION_COORD_FIXES.items():
-        mask = df["station_id"] == sid
-        df.loc[mask, "latitude"] = lat
-        df.loc[mask, "longitude"] = lon
     return df
 
 
@@ -69,13 +59,17 @@ def render_sidebar(active_stations: pd.DataFrame) -> tuple[str, str]:
     st.sidebar.markdown("Air Quality Monitoring — Israel")
     st.sidebar.divider()
 
+    if active_stations.empty:
+        st.sidebar.warning("No active stations found.")
+        return "", "no2"
+
     station_map = dict(
         zip(active_stations["short_name"], active_stations["station_id"], strict=False)
     )
     selected_name = st.sidebar.selectbox("Station", list(station_map.keys()))
-    selected_id = station_map[selected_name]
+    selected_id: str = station_map[selected_name]
 
-    pollutant = st.sidebar.selectbox(
+    pollutant: str = st.sidebar.selectbox(
         "Pollutant",
         ["no2", "o3", "co", "so2"],
         format_func=lambda x: POLLUTANT_LABELS[x],
@@ -83,7 +77,6 @@ def render_sidebar(active_stations: pd.DataFrame) -> tuple[str, str]:
 
     st.sidebar.divider()
     st.sidebar.caption("Data: OpenAQ v3 + WAQI API")
-    st.sidebar.caption("Models: XGBoost (retrained 2026-11-16)")
 
     return selected_id, pollutant
 
@@ -232,6 +225,10 @@ def main() -> None:
     active_stations = stations[stations["station_id"].isin(active_ids)]
 
     selected_id, pollutant = render_sidebar(active_stations)
+    if not selected_id:
+        st.info("No stations with measurements available.")
+        return
+
     selected_name = active_stations.loc[
         active_stations["station_id"] == selected_id, "short_name"
     ].iloc[0]
