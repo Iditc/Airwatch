@@ -128,17 +128,14 @@ def add_anomaly_labels(df: pd.DataFrame) -> pd.DataFrame:
         df.loc[mask, "label_israel"] = 1
 
     df["label_who"] = 0
-    results = []
     for (_station_id, pollutant), group in df.groupby(["station_id", "pollutant"]):
         if pollutant not in WHO_THRESHOLDS:
             continue
-        group = group.sort_values("timestamp").copy()
+        group = group.sort_values("timestamp")
         who = WHO_THRESHOLDS[pollutant]
         window = who["window_hours"]
         rolling_avg = group["value"].rolling(window, min_periods=max(1, window // 2)).mean()
-        group.loc[rolling_avg > who["value"], "label_who"] = 1
-        results.append(group)
-    df = pd.concat(results, ignore_index=True)
+        df.loc[rolling_avg.index[rolling_avg > who["value"]], "label_who"] = 1
 
     df["label_zscore"] = 0
     for (_station_id, _pollutant), group in df.groupby(["station_id", "pollutant"]):

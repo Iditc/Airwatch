@@ -1,11 +1,13 @@
 """AirWatch REST API — air quality data and anomaly detection endpoints."""
 
 import json
+import sqlite3
+from collections.abc import Generator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, Query
+from fastapi import Depends, FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.data.database import get_connection
@@ -26,6 +28,16 @@ from src.schemas.api import (
 EVENTS_DIR = Path(__file__).parent.parent.parent / "data" / "events"
 
 
+def get_db() -> Generator[sqlite3.Connection, None, None]:
+    conn = get_connection()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+DB = Depends(get_db)
+
 app = FastAPI(
     title="AirWatch API",
     description="Real-time air quality monitoring and anomaly detection for Israel",
@@ -41,10 +53,8 @@ app.add_middleware(
 
 
 @app.get("/health", response_model=HealthStatus)
-async def health() -> HealthStatus:
-    conn = get_connection()
+async def health(conn: sqlite3.Connection = DB) -> HealthStatus:
     count = conn.execute("SELECT COUNT(DISTINCT station_id) FROM measurements").fetchone()[0]
-    conn.close()
     return HealthStatus(
         status="ok",
         version="0.1.0",
@@ -54,13 +64,11 @@ async def health() -> HealthStatus:
 
 
 @app.get("/stations", response_model=list[StationInfo])
-async def get_stations() -> list[StationInfo]:
-    conn = get_connection()
+async def get_stations(conn: sqlite3.Connection = DB) -> list[StationInfo]:
     rows = conn.execute(
         "SELECT station_id, short_name, city, latitude, longitude, pollutants "
         "FROM stations WHERE station_id IN (SELECT DISTINCT station_id FROM measurements)"
     ).fetchall()
-    conn.close()
     return [
         StationInfo(
             station_id=r["station_id"],
@@ -79,8 +87,8 @@ async def get_readings(
     station_id: str = Query(..., description="Station ID"),
     pollutant: str | None = Query(None, description="Filter by pollutant"),
     limit: int = Query(200, ge=1, le=5000),
+    conn: sqlite3.Connection = DB,
 ) -> list[AQIReading]:
-    conn = get_connection()
     sql = (
         "SELECT station_id, timestamp, pollutant, value, unit "
         "FROM measurements WHERE station_id = ?"
@@ -92,7 +100,6 @@ async def get_readings(
     sql += " ORDER BY timestamp DESC LIMIT ?"
     params.append(limit)
     rows = conn.execute(sql, params).fetchall()
-    conn.close()
     return [
         AQIReading(
             station_id=r["station_id"],
@@ -111,8 +118,8 @@ async def get_exceedances_israel(
     pollutant: str | None = Query(None, description="Filter by pollutant"),
     severity: str | None = Query(None, description="Filter by severity (low/medium/high)"),
     limit: int = Query(200, ge=1, le=5000),
+    conn: sqlite3.Connection = DB,
 ) -> list[ExceedanceIsrael]:
-    conn = get_connection()
     sql = "SELECT * FROM exceedances_israel WHERE 1=1"
     params: list = []
     if station_id:
@@ -127,7 +134,6 @@ async def get_exceedances_israel(
     sql += " ORDER BY timestamp DESC LIMIT ?"
     params.append(limit)
     rows = conn.execute(sql, params).fetchall()
-    conn.close()
     return [
         ExceedanceIsrael(
             id=r["id"],
@@ -150,8 +156,8 @@ async def get_exceedances_who(
     pollutant: str | None = Query(None, description="Filter by pollutant"),
     severity: str | None = Query(None, description="Filter by severity (low/medium/high)"),
     limit: int = Query(200, ge=1, le=5000),
+    conn: sqlite3.Connection = DB,
 ) -> list[ExceedanceWHO]:
-    conn = get_connection()
     sql = "SELECT * FROM exceedances_who WHERE 1=1"
     params: list = []
     if station_id:
@@ -166,7 +172,6 @@ async def get_exceedances_who(
     sql += " ORDER BY window_end DESC LIMIT ?"
     params.append(limit)
     rows = conn.execute(sql, params).fetchall()
-    conn.close()
     return [
         ExceedanceWHO(
             id=r["id"],
@@ -192,8 +197,8 @@ async def get_agent_results(
         description="Filter by agent (root_cause/alert/sensor_health)",
     ),
     limit: int = Query(100, ge=1, le=1000),
+    conn: sqlite3.Connection = DB,
 ) -> list[AgentResult]:
-    conn = get_connection()
     sql = "SELECT * FROM agent_results WHERE 1=1"
     params: list = []
     if exceedance_type:
@@ -208,7 +213,6 @@ async def get_agent_results(
     sql += " ORDER BY created_at DESC LIMIT ?"
     params.append(limit)
     rows = conn.execute(sql, params).fetchall()
-    conn.close()
     return [
         AgentResult(
             id=r["id"],
@@ -226,14 +230,12 @@ async def get_agent_results(
     "/stations/{station_id}/health",
     response_model=StationHealth,
 )
-async def get_station_health(station_id: str) -> StationHealth:
-    conn = get_connection()
+async def get_station_health(station_id: str, conn: sqlite3.Connection = DB) -> StationHealth:
     station = conn.execute(
         "SELECT station_id, short_name FROM stations WHERE station_id = ?",
         (station_id,),
     ).fetchone()
     if not station:
-        conn.close()
         return StationHealth(station_id=station_id, name=station_id)
 
     last = conn.execute(
@@ -257,7 +259,6 @@ async def get_station_health(station_id: str) -> StationHealth:
         "SELECT COUNT(*) FROM measurements WHERE station_id = ? AND timestamp >= ?",
         (station_id, week_ago),
     ).fetchone()[0]
-    conn.close()
 
     last_ts = datetime.fromisoformat(last["timestamp"]) if last else None
     hours_since = (now - last_ts).total_seconds() / 3600 if last_ts else None
@@ -282,14 +283,13 @@ async def get_fires_nearby(
     radius_km: float = Query(50.0, ge=1, le=200, description="Search radius in km"),
     days: int = Query(7, ge=1, le=30, description="Lookback days"),
     limit: int = Query(100, ge=1, le=1000),
+    conn: sqlite3.Connection = DB,
 ) -> list[FireHotspot]:
-    conn = get_connection()
     station = conn.execute(
         "SELECT latitude, longitude FROM stations WHERE station_id = ?",
         (station_id,),
     ).fetchone()
     if not station:
-        conn.close()
         return []
 
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
@@ -297,7 +297,6 @@ async def get_fires_nearby(
         "SELECT * FROM fire_hotspots WHERE acq_date >= ? ORDER BY acq_date DESC",
         (cutoff,),
     ).fetchall()
-    conn.close()
 
     nearby = []
     for r in rows:

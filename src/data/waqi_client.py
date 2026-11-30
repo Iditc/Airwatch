@@ -20,8 +20,11 @@ class WAQIClient:
         self.api_token = api_token
         self.client = httpx.Client(timeout=timeout)
 
-    def _get(self, url: str) -> Any:
-        resp = self.client.get(url)
+    def _get(self, url: str, params: dict[str, str] | None = None) -> Any:
+        all_params = {"token": self.api_token}
+        if params:
+            all_params.update(params)
+        resp = self.client.get(url, params=all_params)
         resp.raise_for_status()
         data: dict[str, Any] = resp.json()
         if data.get("status") != "ok":
@@ -30,8 +33,7 @@ class WAQIClient:
         return data["data"]
 
     def search_stations(self, keyword: str = "israel") -> list[StationInfo]:
-        url = f"{BASE_URL}/search/?keyword={keyword}&token={self.api_token}"
-        results = self._get(url)
+        results = self._get(f"{BASE_URL}/search/", params={"keyword": keyword})
         stations: list[StationInfo] = []
         for item in results:
             station = item.get("station", {})
@@ -51,8 +53,7 @@ class WAQIClient:
         return stations
 
     def get_station_feed(self, station_id: str) -> dict[str, Any]:
-        url = f"{BASE_URL}/feed/@{station_id}/?token={self.api_token}"
-        result = self._get(url)
+        result = self._get(f"{BASE_URL}/feed/@{station_id}/")
         feed: dict[str, Any] = result
         return feed
 
