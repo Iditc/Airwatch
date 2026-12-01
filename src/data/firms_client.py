@@ -100,24 +100,23 @@ def fetch_hotspots(
     """Fetch fire hotspots from FIRMS API, filtered to Israel + 10 km buffer."""
     key = get_map_key()
     sources = sources or SOURCES
-    client = httpx.Client(timeout=30)
     all_rows: list[dict[str, str]] = []
 
-    for source in sources:
-        url = f"{FIRMS_BASE}/{key}/{source}/{bbox}/{days}"
-        resp = client.get(url)
-        resp.raise_for_status()
+    with httpx.Client(timeout=30) as client:
+        for source in sources:
+            url = f"{FIRMS_BASE}/{key}/{source}/{bbox}/{days}"
+            resp = client.get(url)
+            resp.raise_for_status()
 
-        reader = csv.DictReader(io.StringIO(resp.text))
-        for row in reader:
-            lat = float(row["latitude"])
-            lon = float(row["longitude"])
-            if not is_in_israel(lat, lon):
-                continue
-            row["source"] = source
-            all_rows.append(row)
+            reader = csv.DictReader(io.StringIO(resp.text))
+            for row in reader:
+                lat = float(row["latitude"])
+                lon = float(row["longitude"])
+                if not is_in_israel(lat, lon):
+                    continue
+                row["source"] = source
+                all_rows.append(row)
 
-    client.close()
     return all_rows
 
 
@@ -140,12 +139,12 @@ def find_nearby_fires(
     radius_km: float = 50.0,
 ) -> list[dict[str, str | float]]:
     """Filter hotspots within radius_km of a station, sorted by distance."""
-    nearby: list[dict[str, str | float]] = []
+    nearby: list[tuple[float, dict[str, str | float]]] = []
     for h in hotspots:
         lat = float(h["latitude"])
         lon = float(h["longitude"])
         dist = haversine_km(station_lat, station_lon, lat, lon)
         if dist <= radius_km:
-            nearby.append({**h, "distance_km": round(dist, 1)})
-    nearby.sort(key=lambda x: float(x["distance_km"]))
-    return nearby
+            nearby.append((dist, {**h, "distance_km": round(dist, 1)}))
+    nearby.sort(key=lambda x: x[0])
+    return [entry for _, entry in nearby]

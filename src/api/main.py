@@ -53,7 +53,7 @@ app.add_middleware(
 
 
 @app.get("/health", response_model=HealthStatus)
-async def health(conn: sqlite3.Connection = DB) -> HealthStatus:
+def health(conn: sqlite3.Connection = DB) -> HealthStatus:
     count = conn.execute("SELECT COUNT(DISTINCT station_id) FROM measurements").fetchone()[0]
     return HealthStatus(
         status="ok",
@@ -64,7 +64,7 @@ async def health(conn: sqlite3.Connection = DB) -> HealthStatus:
 
 
 @app.get("/stations", response_model=list[StationInfo])
-async def get_stations(conn: sqlite3.Connection = DB) -> list[StationInfo]:
+def get_stations(conn: sqlite3.Connection = DB) -> list[StationInfo]:
     rows = conn.execute(
         "SELECT station_id, short_name, city, latitude, longitude, pollutants "
         "FROM stations WHERE station_id IN (SELECT DISTINCT station_id FROM measurements)"
@@ -83,7 +83,7 @@ async def get_stations(conn: sqlite3.Connection = DB) -> list[StationInfo]:
 
 
 @app.get("/readings", response_model=list[AQIReading])
-async def get_readings(
+def get_readings(
     station_id: str = Query(..., description="Station ID"),
     pollutant: str | None = Query(None, description="Filter by pollutant"),
     limit: int = Query(200, ge=1, le=5000),
@@ -113,7 +113,7 @@ async def get_readings(
 
 
 @app.get("/exceedances/israel", response_model=list[ExceedanceIsrael])
-async def get_exceedances_israel(
+def get_exceedances_israel(
     station_id: str | None = Query(None, description="Filter by station"),
     pollutant: str | None = Query(None, description="Filter by pollutant"),
     severity: str | None = Query(None, description="Filter by severity (low/medium/high)"),
@@ -151,7 +151,7 @@ async def get_exceedances_israel(
 
 
 @app.get("/exceedances/who", response_model=list[ExceedanceWHO])
-async def get_exceedances_who(
+def get_exceedances_who(
     station_id: str | None = Query(None, description="Filter by station"),
     pollutant: str | None = Query(None, description="Filter by pollutant"),
     severity: str | None = Query(None, description="Filter by severity (low/medium/high)"),
@@ -189,7 +189,7 @@ async def get_exceedances_who(
 
 
 @app.get("/agent-results", response_model=list[AgentResult])
-async def get_agent_results(
+def get_agent_results(
     exceedance_type: str | None = Query(None, description="Filter by type (israel/who)"),
     exceedance_id: int | None = Query(None, description="Filter by exceedance ID"),
     agent_type: str | None = Query(
@@ -230,7 +230,7 @@ async def get_agent_results(
     "/stations/{station_id}/health",
     response_model=StationHealth,
 )
-async def get_station_health(station_id: str, conn: sqlite3.Connection = DB) -> StationHealth:
+def get_station_health(station_id: str, conn: sqlite3.Connection = DB) -> StationHealth:
     station = conn.execute(
         "SELECT station_id, short_name FROM stations WHERE station_id = ?",
         (station_id,),
@@ -278,7 +278,7 @@ async def get_station_health(station_id: str, conn: sqlite3.Connection = DB) -> 
 
 
 @app.get("/fires/nearby", response_model=list[FireHotspot])
-async def get_fires_nearby(
+def get_fires_nearby(
     station_id: str = Query(..., description="Station ID"),
     radius_km: float = Query(50.0, ge=1, le=200, description="Search radius in km"),
     days: int = Query(7, ge=1, le=30, description="Lookback days"),
@@ -298,7 +298,7 @@ async def get_fires_nearby(
         (cutoff,),
     ).fetchall()
 
-    nearby = []
+    nearby: list[tuple[float, FireHotspot]] = []
     for r in rows:
         dist = haversine_km(
             station["latitude"],
@@ -308,23 +308,26 @@ async def get_fires_nearby(
         )
         if dist <= radius_km:
             nearby.append(
-                FireHotspot(
-                    id=r["id"],
-                    latitude=r["latitude"],
-                    longitude=r["longitude"],
-                    acq_date=r["acq_date"],
-                    acq_time=r["acq_time"],
-                    satellite=r["satellite"],
-                    confidence=r["confidence"],
-                    frp=r["frp"],
-                    bright_ti4=r["bright_ti4"],
-                    daynight=r["daynight"],
-                    source=r["source"],
-                    distance_km=round(dist, 1),
+                (
+                    dist,
+                    FireHotspot(
+                        id=r["id"],
+                        latitude=r["latitude"],
+                        longitude=r["longitude"],
+                        acq_date=r["acq_date"],
+                        acq_time=r["acq_time"],
+                        satellite=r["satellite"],
+                        confidence=r["confidence"],
+                        frp=r["frp"],
+                        bright_ti4=r["bright_ti4"],
+                        daynight=r["daynight"],
+                        source=r["source"],
+                        distance_km=round(dist, 1),
+                    ),
                 )
             )
-    nearby.sort(key=lambda x: x.distance_km if x.distance_km is not None else 999)
-    return nearby[:limit]
+    nearby.sort(key=lambda x: x[0])
+    return [hotspot for _, hotspot in nearby[:limit]]
 
 
 @app.get("/anomalies", response_model=list[AnomalyEvent])

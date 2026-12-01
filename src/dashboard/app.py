@@ -9,12 +9,12 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.data.database import get_connection
+from src.data.loader import WHO_THRESHOLDS
 
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
 EVENTS_DIR = DATA_DIR / "events"
 
 ISRAEL_THRESHOLDS = {"co": 26.0, "no2": 0.106, "o3": 0.082, "so2": 0.134}
-WHO_THRESHOLDS = {"co": 4.0, "no2": 0.013, "o3": 0.051, "so2": 0.015}
 POLLUTANT_LABELS = {"no2": "NO₂", "o3": "O₃", "co": "CO", "so2": "SO₂"}
 SEVERITY_COLORS = {"critical": "#EF4444", "high": "#F97316", "medium": "#EAB308", "low": "#22C55E"}
 
@@ -25,8 +25,10 @@ st.set_page_config(page_title="AirWatch", page_icon="🌬️", layout="wide")
 @st.cache_data
 def load_stations() -> pd.DataFrame:
     conn = get_connection()
-    df = pd.read_sql_query("SELECT * FROM stations", conn)
-    conn.close()
+    try:
+        df = pd.read_sql_query("SELECT * FROM stations", conn)
+    finally:
+        conn.close()
     df["station_id"] = df["station_id"].astype(str)
     if "short_name" not in df.columns or df["short_name"].isna().all():
         df["short_name"] = df["name"].str.replace("תחנה:", "", regex=False)
@@ -36,10 +38,12 @@ def load_stations() -> pd.DataFrame:
 @st.cache_data(ttl=300)
 def load_measurements() -> pd.DataFrame:
     conn = get_connection()
-    df = pd.read_sql_query(
-        "SELECT timestamp, station_id, pollutant, value, unit FROM measurements", conn
-    )
-    conn.close()
+    try:
+        df = pd.read_sql_query(
+            "SELECT timestamp, station_id, pollutant, value, unit FROM measurements", conn
+        )
+    finally:
+        conn.close()
     df["timestamp"] = pd.to_datetime(df["timestamp"], utc=True)
     return df
 
@@ -67,13 +71,17 @@ def render_sidebar(active_stations: pd.DataFrame) -> tuple[str, str]:
         zip(active_stations["short_name"], active_stations["station_id"], strict=False)
     )
     selected_name = st.sidebar.selectbox("Station", list(station_map.keys()))
+    if selected_name is None:
+        return "", "no2"
     selected_id: str = station_map[selected_name]
 
-    pollutant: str = st.sidebar.selectbox(
+    pollutant = st.sidebar.selectbox(
         "Pollutant",
         ["no2", "o3", "co", "so2"],
         format_func=lambda x: POLLUTANT_LABELS[x],
     )
+    if pollutant is None:
+        pollutant = "no2"
 
     st.sidebar.divider()
     st.sidebar.caption("Data: OpenAQ v3 + WAQI API")
@@ -160,12 +168,25 @@ def render_timeseries(
             annotation_position="bottom right",
         )
     if pollutant in WHO_THRESHOLDS:
+        who = WHO_THRESHOLDS[pollutant]
+        window = who["window_hours"]
         fig.add_hline(
-            y=WHO_THRESHOLDS[pollutant],
+            y=who["value"],
             line_dash="dot",
             line_color="#F97316",
-            annotation_text="WHO guideline",
+            annotation_text=who["label"],
             annotation_position="bottom right",
+        )
+        rolling_avg = (
+            data.set_index("timestamp")["value"].rolling(f"{window}h", min_periods=1).mean().values
+        )
+        fig.add_scatter(
+            x=data["timestamp"],
+            y=rolling_avg,
+            mode="lines",
+            line=dict(width=2, color="#F97316", dash="solid"),
+            name=f"{window}h avg",
+            opacity=0.6,
         )
 
     y_max = data["value"].max()
