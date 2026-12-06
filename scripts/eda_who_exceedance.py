@@ -1,60 +1,15 @@
 """Monthly count of WHO threshold exceedances using rolling averages."""
 
 from pathlib import Path
-from typing import TypedDict
 
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from src.data.loader import WHO_THRESHOLDS, load_raw_data, short_name
+
 FIGURES_DIR = Path(__file__).parent.parent / "results" / "figures"
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-
-DATA_DIR = Path(__file__).parent.parent / "data" / "raw"
-
-
-class WHOThreshold(TypedDict):
-    value: float
-    window_hours: int
-    label: str
-
-
-# WHO 2021 guidelines with averaging windows (all in ppm)
-WHO_THRESHOLDS: dict[str, WHOThreshold] = {
-    "co": {
-        "value": 4,
-        "window_hours": 24,
-        "label": "WHO 24h (4 ppm)",
-    },
-    "no2": {
-        "value": 0.013,
-        "window_hours": 24,
-        "label": "WHO annual (0.013 ppm, 24h avg)",
-    },
-    "o3": {
-        "value": 0.051,
-        "window_hours": 8,
-        "label": "WHO 8h (0.051 ppm)",
-    },
-    "so2": {
-        "value": 0.015,
-        "window_hours": 24,
-        "label": "WHO 24h (0.015 ppm)",
-    },
-}
-
-
-def load_data() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Load stations and measurements from parquet."""
-    stations = pd.read_parquet(DATA_DIR / "stations.parquet")
-    measurements = pd.read_parquet(DATA_DIR / "measurements.parquet")
-    measurements["timestamp"] = pd.to_datetime(measurements["timestamp"], utc=True)
-    return stations, measurements
-
-
-def short_name(name: str) -> str:
-    """Remove prefix for cleaner labels."""
-    return name.replace("תחנה:", "")
 
 
 def compute_rolling_exceedances(measurements: pd.DataFrame, stations: pd.DataFrame) -> pd.DataFrame:
@@ -182,7 +137,7 @@ def print_summary(exceedances: pd.DataFrame) -> None:
 
 
 def main() -> None:
-    stations, measurements = load_data()
+    stations, measurements = load_raw_data()
 
     print("Computing rolling averages... (this may take a moment)")
     exceedances = compute_rolling_exceedances(measurements, stations)

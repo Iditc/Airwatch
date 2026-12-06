@@ -6,18 +6,10 @@ import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
 
+from src.data.loader import load_raw_data
+
 FIGURES_DIR = Path(__file__).parent.parent / "results" / "figures"
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-
-DATA_DIR = Path(__file__).parent.parent / "data" / "raw"
-
-
-def load_data() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Load stations and measurements from parquet."""
-    stations = pd.read_parquet(DATA_DIR / "stations.parquet")
-    measurements = pd.read_parquet(DATA_DIR / "measurements.parquet")
-    measurements["timestamp"] = pd.to_datetime(measurements["timestamp"], utc=True)
-    return stations, measurements
 
 
 def print_basic_stats(stations: pd.DataFrame, measurements: pd.DataFrame) -> None:
@@ -188,7 +180,7 @@ def plot_boxplots(measurements: pd.DataFrame) -> None:
 
 
 def main() -> None:
-    stations, measurements = load_data()
+    stations, measurements = load_raw_data()
     print_basic_stats(stations, measurements)
 
     print("\n" + "=" * 60)

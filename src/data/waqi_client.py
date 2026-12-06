@@ -83,24 +83,15 @@ class WAQIClient:
         station_name = feed.get("city", {}).get("name", station_id)
         readings: list[AQIReading] = []
 
-        pollutant_map = {
-            "pm25": "pm25",
-            "pm10": "pm10",
-            "no2": "no2",
-            "o3": "o3",
-            "so2": "so2",
-            "co": "co",
-        }
-
-        for key, pollutant_name in pollutant_map.items():
-            if key in iaqi:
-                val = iaqi[key].get("v")
+        for pollutant in ("pm25", "pm10", "no2", "o3", "so2", "co"):
+            if pollutant in iaqi:
+                val = iaqi[pollutant].get("v")
                 if val is not None:
                     readings.append(
                         AQIReading(
                             station_id=station_id,
                             timestamp=ts,
-                            pollutant=pollutant_name,
+                            pollutant=pollutant,
                             value=float(val),
                             unit="AQI",
                         )

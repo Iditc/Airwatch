@@ -7,7 +7,6 @@ import pandas as pd
 
 RAW_DIR = Path(__file__).parent.parent.parent / "data" / "raw"
 PROCESSED_DIR = Path(__file__).parent.parent.parent / "data" / "processed"
-FIGURES_DIR = Path(__file__).parent.parent.parent / "results" / "figures"
 
 
 def load_raw_data() -> tuple[pd.DataFrame, pd.DataFrame]:

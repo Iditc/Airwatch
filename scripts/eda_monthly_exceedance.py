@@ -6,30 +6,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from src.data.loader import ISRAEL_THRESHOLDS, load_raw_data, short_name
+
 FIGURES_DIR = Path(__file__).parent.parent / "results" / "figures"
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-
-DATA_DIR = Path(__file__).parent.parent / "data" / "raw"
-
-ISRAEL_THRESHOLDS = {
-    "co": 26,
-    "no2": 0.106,
-    "o3": 0.082,
-    "so2": 0.134,
-}
-
-
-def load_data() -> tuple[pd.DataFrame, pd.DataFrame]:
-    """Load stations and measurements from parquet."""
-    stations = pd.read_parquet(DATA_DIR / "stations.parquet")
-    measurements = pd.read_parquet(DATA_DIR / "measurements.parquet")
-    measurements["timestamp"] = pd.to_datetime(measurements["timestamp"], utc=True)
-    return stations, measurements
-
-
-def short_name(name: str) -> str:
-    """Remove prefix for cleaner labels."""
-    return name.replace("תחנה:", "")
 
 
 def plot_monthly_exceedance(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
@@ -127,7 +107,7 @@ def print_summary(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
 
 
 def main() -> None:
-    stations, measurements = load_data()
+    stations, measurements = load_raw_data()
     print_summary(measurements, stations)
     print()
     plot_monthly_exceedance(measurements, stations)

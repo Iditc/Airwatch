@@ -1,0 +1,233 @@
+"""Rank stations by pollution levels against regulatory thresholds."""
+
+from pathlib import Path
+
+import matplotlib.pyplot as plt
+import pandas as pd
+
+from src.data.loader import load_raw_data, short_name
+
+FIGURES_DIR = Path(__file__).parent.parent / "results" / "figures"
+FIGURES_DIR.mkdir(parents=True, exist_ok=True)
+
+# Regulatory thresholds in ppm (all data from OpenAQ is in ppm)
+# Israeli Environmental Air Quality Standards + WHO 2021 guidelines
+# Conversions: NO2 1 ppm=1880 µg/m³, O3 1 ppm=1960 µg/m³, SO2 1 ppm=2620 µg/m³
+THRESHOLDS = {
+    "co": {
+        "unit": "ppm",
+        "label_primary": "Israel 1h (26 ppm)",
+        "label_secondary": "Israel 8h (9 ppm)",
+        "primary": 26,
+        "secondary": 9,
+    },
+    "no2": {
+        "unit": "ppm",
+        "label_primary": "Israel 1h (0.106 ppm)",
+        "label_secondary": "WHO annual (0.013 ppm)",
+        "primary": 0.106,
+        "secondary": 0.013,
+    },
+    "o3": {
+        "unit": "ppm",
+        "label_primary": "Israel 1h (0.082 ppm)",
+        "label_secondary": "WHO 8h (0.051 ppm)",
+        "primary": 0.082,
+        "secondary": 0.051,
+    },
+    "so2": {
+        "unit": "ppm",
+        "label_primary": "Israel 1h (0.134 ppm)",
+        "label_secondary": "WHO 24h (0.015 ppm)",
+        "primary": 0.134,
+        "secondary": 0.015,
+    },
+}
+
+
+def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
+    """Print station ranking per pollutant with threshold exceedances."""
+    df = measurements.merge(stations[["station_id", "name"]], on="station_id", how="left")
+    df["short"] = df["name"].apply(short_name)
+
+    for pollutant in sorted(df["pollutant"].unique()):
+        thresh = THRESHOLDS[pollutant]
+        subset = df[df["pollutant"] == pollutant]
+
+        print("=" * 70)
+        print(f"  {pollutant.upper()} ({thresh['unit']})")
+        print(f"  Thresholds: {thresh['label_primary']} | " f"{thresh['label_secondary']}")
+        print("=" * 70)
+
+        stats = []
+        for name, group in subset.groupby("short"):
+            n = len(group)
+            exceed_primary = (group["value"] > thresh["primary"]).sum()
+            exceed_secondary = (group["value"] > thresh["secondary"]).sum()
+            stats.append(
+                {
+                    "station": name,
+                    "mean": group["value"].mean(),
+                    "p95": group["value"].quantile(0.95),
+                    "max": group["value"].max(),
+                    "exceed_primary": exceed_primary,
+                    "pct_primary": 100 * exceed_primary / n,
+                    "exceed_secondary": exceed_secondary,
+                    "pct_secondary": 100 * exceed_secondary / n,
+                    "count": n,
+                }
+            )
+
+        stats_df = pd.DataFrame(stats).sort_values("mean", ascending=False)
+        for _, row in stats_df.iterrows():
+            print(
+                f"  {row['station']:25s} | "
+                f"mean={row['mean']:8.4f} | "
+                f"p95={row['p95']:8.4f} | "
+                f"max={row['max']:8.4f} | "
+                f">{thresh['primary']:g}: {row['pct_primary']:5.1f}% | "
+                f">{thresh['secondary']:g}: {row['pct_secondary']:5.1f}%"
+            )
+
+        winner = stats_df.iloc[0]
+        print(f"\n  Most polluted: {winner['station']}")
+        print()
+
+
+def plot_ranking_with_thresholds(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
+    """Bar chart of mean + p95 per station with threshold lines."""
+    df = measurements.merge(stations[["station_id", "name"]], on="station_id", how="left")
+    df["short"] = df["name"].apply(short_name)
+
+    pollutants = sorted(df["pollutant"].unique())
+    fig, axes = plt.subplots(2, 2, figsize=(14, 10))
+
+    for ax, pollutant in zip(axes.flat, pollutants, strict=False):
+        thresh = THRESHOLDS[pollutant]
+        subset = df[df["pollutant"] == pollutant]
+
+        stats = subset.groupby("short")["value"].agg(["mean", lambda x: x.quantile(0.95)])
+        stats.columns = ["mean", "p95"]
+        stats = stats.sort_values("mean", ascending=True)
+
+        y = range(len(stats))
+        ax.barh(y, stats["mean"], height=0.4, label="Mean", color="#3B82F6")
+        ax.barh(
+            [i + 0.4 for i in y],
+            stats["p95"],
+            height=0.4,
+            label="P95",
+            color="#F59E0B",
+            alpha=0.8,
+        )
+        ax.set_yticks([i + 0.2 for i in y])
+        ax.set_yticklabels(stats.index, fontsize=9)
+
+        ax.axvline(
+            x=thresh["primary"],
+            color="red",
+            linestyle="--",
+            linewidth=1.5,
+            label=thresh["label_primary"],
+        )
+        ax.axvline(
+            x=thresh["secondary"],
+            color="orange",
+            linestyle=":",
+            linewidth=1.5,
+            label=thresh["label_secondary"],
+        )
+
+        ax.set_title(
+            f"{pollutant.upper()} ({thresh['unit']})",
+            fontweight="bold",
+        )
+        ax.legend(fontsize=7, loc="lower right")
+        ax.grid(axis="x", alpha=0.3)
+
+    plt.suptitle(
+        "Station Ranking vs Regulatory Thresholds",
+        fontsize=14,
+        fontweight="bold",
+    )
+    plt.tight_layout()
+    fig.savefig(FIGURES_DIR / "station_ranking_thresholds.png", dpi=150)
+    plt.close()
+    print("Saved: station_ranking_thresholds.png")
+
+
+def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
+    """Heatmap of % time each station exceeds WHO thresholds."""
+    df = measurements.merge(stations[["station_id", "name"]], on="station_id", how="left")
+    df["short"] = df["name"].apply(short_name)
+
+    rows = []
+    for (name, pollutant), group in df.groupby(["short", "pollutant"]):
+        thresh = THRESHOLDS[pollutant]["secondary"]
+        pct = 100 * (group["value"] > thresh).sum() / len(group)
+        rows.append(
+            {
+                "station": name,
+                "pollutant": pollutant.upper(),
+                "pct_exceed": round(pct, 1),
+            }
+        )
+
+    exc_df = pd.DataFrame(rows)
+    pivot = exc_df.pivot_table(
+        index="station",
+        columns="pollutant",
+        values="pct_exceed",
+        fill_value=0,
+    )
+
+    fig, ax = plt.subplots(figsize=(10, 6))
+    sns_cmap = plt.cm.YlOrRd
+    im = ax.imshow(pivot.values, cmap=sns_cmap, aspect="auto", vmin=0)
+
+    ax.set_xticks(range(len(pivot.columns)))
+    ax.set_xticklabels(pivot.columns, fontsize=11)
+    ax.set_yticks(range(len(pivot.index)))
+    ax.set_yticklabels(pivot.index, fontsize=10)
+
+    for i in range(len(pivot.index)):
+        for j in range(len(pivot.columns)):
+            val = pivot.values[i, j]
+            color = "white" if val > 40 else "black"
+            ax.text(
+                j,
+                i,
+                f"{val:.1f}%",
+                ha="center",
+                va="center",
+                fontsize=11,
+                fontweight="bold",
+                color=color,
+            )
+
+    plt.colorbar(im, ax=ax, label="% Readings Above Threshold")
+    ax.set_title(
+        "% Readings Exceeding WHO Guidelines per Station",
+        fontsize=14,
+        fontweight="bold",
+    )
+    plt.tight_layout()
+    fig.savefig(FIGURES_DIR / "station_who_exceedance.png", dpi=150)
+    plt.close()
+    print("Saved: station_who_exceedance.png")
+
+
+def main() -> None:
+    stations, measurements = load_raw_data()
+    print_ranking(measurements, stations)
+
+    print("=" * 70)
+    print("GENERATING PLOTS")
+    print("=" * 70)
+    plot_ranking_with_thresholds(measurements, stations)
+    plot_exceedance_heatmap(measurements, stations)
+    print(f"\nAll figures saved to {FIGURES_DIR}")
+
+
+if __name__ == "__main__":
+    main()

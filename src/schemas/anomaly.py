@@ -43,13 +43,3 @@ class AnomalyEvent(BaseModel):
     detection_method: DetectionMethod
     latitude: float = Field(ge=-90, le=90)
     longitude: float = Field(ge=-180, le=180)
-
-
-class AnomalyBatch(BaseModel):
-    """A batch of anomaly events from a detection run."""
-
-    run_id: str
-    timestamp: datetime
-    events: list[AnomalyEvent]
-    stations_checked: int
-    total_anomalies: int
