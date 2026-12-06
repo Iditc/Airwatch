@@ -237,34 +237,34 @@ def main() -> None:
 
     print(f"Creating database at {DB_PATH}\n")
     conn = get_connection()
+    try:
+        print("1. Creating tables...")
+        create_tables(conn)
 
-    print("1. Creating tables...")
-    create_tables(conn)
+        print("\n2. Migrating stations...")
+        migrate_stations(conn)
 
-    print("\n2. Migrating stations...")
-    migrate_stations(conn)
+        print("\n3. Migrating measurements...")
+        migrate_measurements(conn)
 
-    print("\n3. Migrating measurements...")
-    migrate_measurements(conn)
+        print("\n4. Computing Israeli exceedances...")
+        compute_exceedances_israel(conn)
 
-    print("\n4. Computing Israeli exceedances...")
-    compute_exceedances_israel(conn)
+        print("\n5. Computing WHO exceedances...")
+        compute_exceedances_who(conn)
 
-    print("\n5. Computing WHO exceedances...")
-    compute_exceedances_who(conn)
-
-    print("\n=== Migration complete ===")
-    for table in (
-        "stations",
-        "measurements",
-        "exceedances_israel",
-        "exceedances_who",
-        "agent_results",
-    ):
-        n = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
-        print(f"  {table}: {n:,} rows")
-
-    conn.close()
+        print("\n=== Migration complete ===")
+        for table in (
+            "stations",
+            "measurements",
+            "exceedances_israel",
+            "exceedances_who",
+            "agent_results",
+        ):
+            n = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+            print(f"  {table}: {n:,} rows")
+    finally:
+        conn.close()
     size_mb = DB_PATH.stat().st_size / (1024 * 1024)
     print(f"\nDatabase size: {size_mb:.1f} MB")
 

@@ -52,7 +52,8 @@ def load_events() -> pd.DataFrame:
     if EVENTS_DIR.exists():
         for f in EVENTS_DIR.glob("*.json"):
             data = json.loads(f.read_text(encoding="utf-8"))
-            events.extend(data)
+            if isinstance(data, list):
+                events.extend(data)
     return pd.DataFrame(events) if events else pd.DataFrame()
 
 
