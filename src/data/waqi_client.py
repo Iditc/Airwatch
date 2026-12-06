@@ -1,5 +1,6 @@
 """WAQI (World Air Quality Index) client for real-time AQI and PM2.5 data."""
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
 
@@ -9,6 +10,9 @@ import structlog
 from src.schemas.api import AQIReading, StationInfo
 
 logger = structlog.get_logger(__name__)
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 BASE_URL = "https://api.waqi.info"
 
