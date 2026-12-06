@@ -289,7 +289,7 @@ def get_fires_nearby(
         "SELECT latitude, longitude FROM stations WHERE station_id = ?",
         (station_id,),
     ).fetchone()
-    if not station:
+    if not station or station["latitude"] is None or station["longitude"] is None:
         return []
 
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")

@@ -6,9 +6,13 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from freezegun import freeze_time
 
 from src.api.main import app, get_db
-from src.data.database import create_tables
+from src.data.database import create_tables, get_connection
+
+FROZEN_TIME = "2026-12-01T12:00:00+00:00"
+FIRE_DATE = "2026-11-30"
 
 
 @pytest.fixture()
@@ -31,23 +35,20 @@ def test_db(tmp_path: Path) -> Path:
     conn.execute(
         "INSERT INTO measurements (timestamp, station_id, pollutant, value, unit) "
         "VALUES (?, ?, ?, ?, ?)",
-        ("2026-11-30T10:00:00+00:00", "6524", "no2", 0.025, "ppm"),
+        (f"{FIRE_DATE}T10:00:00+00:00", "6524", "no2", 0.025, "ppm"),
     )
 
-    # Two fire hotspots at nearly identical distances from the station.
-    # At latitude 32, 0.0004° longitude ≈ 0.038 km, 0.0002° ≈ 0.019 km.
-    # Both round to 0.0 km with round(..., 1).
     conn.execute(
         "INSERT INTO fire_hotspots "
         "(latitude, longitude, acq_date, acq_time, satellite, confidence, frp, source) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (32.062, 34.7774, "2026-11-30", "1200", "N20", "nominal", 2.0, "VIIRS_NOAA20_NRT"),
+        (32.062, 34.7774, FIRE_DATE, "1200", "N20", "nominal", 2.0, "VIIRS_NOAA20_NRT"),
     )
     conn.execute(
         "INSERT INTO fire_hotspots "
         "(latitude, longitude, acq_date, acq_time, satellite, confidence, frp, source) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (32.062, 34.7772, "2026-11-30", "1300", "N20", "high", 5.0, "VIIRS_NOAA20_NRT"),
+        (32.062, 34.7772, FIRE_DATE, "1300", "N20", "high", 5.0, "VIIRS_NOAA20_NRT"),
     )
 
     conn.commit()
@@ -60,9 +61,7 @@ def client(test_db: Path) -> Generator[TestClient, None, None]:
     """FastAPI test client with database dependency overridden to use temp DB."""
 
     def override_get_db() -> Generator[sqlite3.Connection, None, None]:
-        conn = sqlite3.connect(test_db, check_same_thread=False)
-        conn.row_factory = sqlite3.Row
-        conn.execute("PRAGMA foreign_keys=ON")
+        conn = get_connection(test_db)
         try:
             yield conn
         finally:
@@ -113,6 +112,7 @@ class TestReadingsEndpoint:
         assert response.json() == []
 
 
+@freeze_time(FROZEN_TIME)
 class TestFiresNearbyEndpoint:
     def test_closest_hotspot_returned_first(self, client: TestClient) -> None:
         """Two hotspots rounding to the same distance: closer must come first."""
@@ -137,6 +137,40 @@ class TestFiresNearbyEndpoint:
         response = client.get("/fires/nearby?station_id=9999&radius_km=50")
         assert response.status_code == 200
         assert response.json() == []
+
+
+class TestNullCoordinatesHandling:
+    def test_station_with_null_coords_does_not_crash(self, test_db: Path) -> None:
+        """A station with NULL lat/lon must not crash /stations or /fires/nearby."""
+        conn = sqlite3.connect(test_db)
+        conn.execute(
+            "INSERT INTO stations (station_id, name, short_name, pollutants) "
+            "VALUES ('9999', 'No Coords', 'NC', 'no2')"
+        )
+        conn.execute(
+            "INSERT INTO measurements (timestamp, station_id, pollutant, value, unit) "
+            "VALUES ('2026-11-30T10:00:00+00:00', '9999', 'no2', 0.01, 'ppm')"
+        )
+        conn.commit()
+        conn.close()
+
+        def override_get_db() -> Generator[sqlite3.Connection, None, None]:
+            c = get_connection(test_db)
+            try:
+                yield c
+            finally:
+                c.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        try:
+            with TestClient(app) as c:
+                resp = c.get("/stations")
+                assert resp.status_code == 200
+                resp = c.get("/fires/nearby?station_id=9999&radius_km=50")
+                assert resp.status_code == 200
+                assert resp.json() == []
+        finally:
+            app.dependency_overrides.clear()
 
 
 class TestStationHealthEndpoint:

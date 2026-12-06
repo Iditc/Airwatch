@@ -2,6 +2,7 @@
 
 from unittest.mock import MagicMock, patch
 
+import httpx
 import pytest
 
 from src.data.waqi_client import WAQIClient
@@ -149,6 +150,25 @@ class TestErrorHandling:
             pytest.raises(ValueError, match="Invalid key"),
         ):
             client._get("https://api.waqi.info/search/")
+
+
+class TestTokenRedactedOnHTTPError:
+    """HTTPStatusError must not expose the API token in its message."""
+
+    def test_http_error_hides_token(self) -> None:
+        secret = "my-secret-waqi-token"
+
+        def error_handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(403, text="Forbidden")
+
+        transport = httpx.MockTransport(error_handler)
+        client = WAQIClient(api_token=secret)
+        client.client = httpx.Client(transport=transport)
+
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            client._get("https://api.waqi.info/search/", params={"keyword": "test"})
+
+        assert secret not in str(exc_info.value)
 
 
 class TestContextManager:

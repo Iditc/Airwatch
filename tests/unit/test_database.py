@@ -1,6 +1,7 @@
 """Tests for database module: schema creation, connections, severity classification."""
 
 import sqlite3
+import threading
 from pathlib import Path
 
 import pytest
@@ -109,6 +110,26 @@ class TestGetConnection:
         fk = conn.execute("PRAGMA foreign_keys").fetchone()[0]
         assert fk == 1
         conn.close()
+
+    def test_cross_thread_access_allowed(self, tmp_path: Path) -> None:
+        """get_connection must allow cross-thread access for FastAPI compatibility."""
+        db_path = tmp_path / "test.db"
+        conn = get_connection(db_path)
+        create_tables(conn)
+        error: Exception | None = None
+
+        def use_on_another_thread() -> None:
+            nonlocal error
+            try:
+                conn.execute("SELECT count(*) FROM stations").fetchone()
+            except Exception as exc:
+                error = exc
+
+        t = threading.Thread(target=use_on_another_thread)
+        t.start()
+        t.join()
+        conn.close()
+        assert error is None, f"Cross-thread access raised: {error}"
 
 
 class TestClassifySeverity:

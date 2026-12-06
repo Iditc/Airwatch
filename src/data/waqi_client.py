@@ -25,7 +25,15 @@ class WAQIClient:
         if params:
             all_params.update(params)
         resp = self.client.get(url, params=all_params)
-        resp.raise_for_status()
+        try:
+            resp.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            safe_url = str(exc.request.url).split("?")[0]
+            raise httpx.HTTPStatusError(
+                message=f"HTTP {exc.response.status_code} for {safe_url}",
+                request=exc.request,
+                response=exc.response,
+            ) from None
         data: dict[str, Any] = resp.json()
         if data.get("status") != "ok":
             msg = data.get("data", "Unknown error")

@@ -106,7 +106,15 @@ def fetch_hotspots(
         for source in sources:
             url = f"{FIRMS_BASE}/{key}/{source}/{bbox}/{days}"
             resp = client.get(url)
-            resp.raise_for_status()
+            try:
+                resp.raise_for_status()
+            except httpx.HTTPStatusError as exc:
+                safe_url = str(exc.request.url).replace(key, "REDACTED")
+                raise httpx.HTTPStatusError(
+                    message=f"HTTP {exc.response.status_code} for {safe_url}",
+                    request=exc.request,
+                    response=exc.response,
+                ) from None
 
             reader = csv.DictReader(io.StringIO(resp.text))
             for row in reader:

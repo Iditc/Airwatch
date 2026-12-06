@@ -1,12 +1,15 @@
-"""Tests for NASA FIRMS client: haversine, geo-fencing, fire proximity."""
+"""Tests for NASA FIRMS client: haversine, geo-fencing, fire proximity, key redaction."""
 
 import math
+from unittest.mock import patch
 
+import httpx
 import pytest
 
 from src.data.firms_client import (
     _point_in_polygon,
     _point_to_segment_km,
+    fetch_hotspots,
     find_nearby_fires,
     haversine_km,
     is_in_israel,
@@ -143,3 +146,25 @@ class TestFindNearbyFires:
         assert len(nearby) == 2
         assert nearby[0]["id"] == "close"
         assert nearby[1]["id"] == "far"
+
+
+class TestFetchHotspotsKeyRedaction:
+    """FIRMS API key must not leak in HTTP error messages."""
+
+    def test_http_error_hides_api_key(self) -> None:
+        secret = "my-secret-firms-key"
+        url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{secret}/VIIRS_NOAA20_NRT/34,29,36,34/1"
+        request = httpx.Request("GET", url)
+        response = httpx.Response(403, text="Forbidden", request=request)
+
+        with (
+            patch("src.data.firms_client.get_map_key", return_value=secret),
+            patch("src.data.firms_client.httpx.Client") as mock_cls,
+        ):
+            mock_client = mock_cls.return_value.__enter__.return_value
+            mock_client.get.return_value = response
+
+            with pytest.raises(httpx.HTTPStatusError) as exc_info:
+                fetch_hotspots(days=1, sources=["VIIRS_NOAA20_NRT"])
+
+            assert secret not in str(exc_info.value)

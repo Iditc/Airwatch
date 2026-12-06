@@ -106,7 +106,7 @@ class TestWHOThresholdRollingAverage:
         o3_threshold = WHO_THRESHOLDS["o3"]["value"]
         window = WHO_THRESHOLDS["o3"]["window_hours"]
 
-        rolling_avg = data["value"].rolling(window, min_periods=1).mean()
+        rolling_avg = data["value"].rolling(window, min_periods=max(1, window // 2)).mean()
 
         # Individual spikes exceed the threshold
         assert data["value"].iloc[-1] > o3_threshold

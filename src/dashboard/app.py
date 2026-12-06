@@ -178,7 +178,10 @@ def render_timeseries(
             annotation_position="bottom right",
         )
         rolling_avg = (
-            data.set_index("timestamp")["value"].rolling(f"{window}h", min_periods=1).mean().values
+            data.set_index("timestamp")["value"]
+            .rolling(f"{window}h", min_periods=max(1, window // 2))
+            .mean()
+            .values
         )
         fig.add_scatter(
             x=data["timestamp"],
