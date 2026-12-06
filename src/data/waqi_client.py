@@ -56,8 +56,8 @@ class WAQIClient:
                     station_id=uid,
                     name=station.get("name", uid),
                     city="Israel",
-                    latitude=float(geo[0]) if geo else 0.0,
-                    longitude=float(geo[1]) if geo else 0.0,
+                    latitude=float(geo[0]) if len(geo) >= 1 else 0.0,
+                    longitude=float(geo[1]) if len(geo) >= 2 else 0.0,
                     pollutants=["pm25", "pm10", "no2", "o3", "so2", "co"],
                 )
             )

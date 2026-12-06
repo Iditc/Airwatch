@@ -91,6 +91,8 @@ class OpenAQClient:
         """Get sensor IDs for a location, mapped by pollutant name."""
         data = self._get(f"/locations/{location_id}")
         sensors: dict[str, int] = {}
+        if not data.get("results"):
+            return sensors
         for s in data["results"][0].get("sensors", []):
             sensors[s["parameter"]["name"]] = s["id"]
         logger.info("fetched_sensors", station=location_id, sensors=list(sensors.keys()))

@@ -23,58 +23,62 @@ def main() -> None:
         return
 
     conn = get_connection()
-    create_tables(conn)
+    try:
+        create_tables(conn)
 
-    rows = []
-    for h in hotspots:
-        rows.append(
-            (
-                float(h["latitude"]),
-                float(h["longitude"]),
-                h["acq_date"],
-                h["acq_time"],
-                h["satellite"],
-                h.get("confidence", "nominal"),
-                float(h["frp"]) if h.get("frp") else None,
-                float(h["bright_ti4"]) if h.get("bright_ti4") else None,
-                h.get("daynight", ""),
-                h["source"],
+        rows = []
+        for h in hotspots:
+            rows.append(
+                (
+                    float(h["latitude"]),
+                    float(h["longitude"]),
+                    h["acq_date"],
+                    h["acq_time"],
+                    h["satellite"],
+                    h.get("confidence", "nominal"),
+                    float(h["frp"]) if h.get("frp") else None,
+                    float(h["bright_ti4"]) if h.get("bright_ti4") else None,
+                    h.get("daynight", ""),
+                    h["source"],
+                )
             )
+
+        before = conn.execute("SELECT COUNT(*) FROM fire_hotspots").fetchone()[0]
+        conn.executemany(
+            "INSERT OR IGNORE INTO fire_hotspots "
+            "(latitude, longitude, acq_date, acq_time, satellite, "
+            "confidence, frp, bright_ti4, daynight, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            rows,
         )
+        conn.commit()
+        after = conn.execute("SELECT COUNT(*) FROM fire_hotspots").fetchone()[0]
+        new_count = after - before
+        print(f"  Inserted {new_count} new hotspots ({len(rows) - new_count} duplicates)")
 
-    before = conn.execute("SELECT COUNT(*) FROM fire_hotspots").fetchone()[0]
-    conn.executemany(
-        "INSERT OR IGNORE INTO fire_hotspots "
-        "(latitude, longitude, acq_date, acq_time, satellite, "
-        "confidence, frp, bright_ti4, daynight, source) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        rows,
-    )
-    conn.commit()
-    after = conn.execute("SELECT COUNT(*) FROM fire_hotspots").fetchone()[0]
-    new_count = after - before
-    print(f"  Inserted {new_count} new hotspots ({len(rows) - new_count} duplicates)")
+        # Show fires near each station
+        print("\nFires near monitoring stations (50 km radius):")
+        stations = conn.execute(
+            "SELECT station_id, short_name, latitude, longitude FROM stations"
+        ).fetchall()
 
-    # Show fires near each station
-    print("\nFires near monitoring stations (50 km radius):")
-    stations = conn.execute(
-        "SELECT station_id, short_name, latitude, longitude FROM stations"
-    ).fetchall()
+        for s in stations:
+            if s["latitude"] is None or s["longitude"] is None:
+                continue
+            nearby = find_nearby_fires(hotspots, s["latitude"], s["longitude"], radius_km=50.0)
+            if nearby:
+                high = [f for f in nearby if f.get("confidence") == "high"]
+                closest = nearby[0]["distance_km"]
+                print(
+                    f"  {s['short_name']:25s} | "
+                    f"{len(nearby)} fires, {len(high)} high-confidence, "
+                    f"closest {closest} km"
+                )
 
-    for s in stations:
-        nearby = find_nearby_fires(hotspots, s["latitude"], s["longitude"], radius_km=50.0)
-        if nearby:
-            high = [f for f in nearby if f.get("confidence") == "high"]
-            closest = nearby[0]["distance_km"]
-            print(
-                f"  {s['short_name']:25s} | "
-                f"{len(nearby)} fires, {len(high)} high-confidence, "
-                f"closest {closest} km"
-            )
-
-    total = conn.execute("SELECT COUNT(*) FROM fire_hotspots").fetchone()[0]
-    print(f"\nTotal fire hotspots in DB: {total}")
-    conn.close()
+        total = conn.execute("SELECT COUNT(*) FROM fire_hotspots").fetchone()[0]
+        print(f"\nTotal fire hotspots in DB: {total}")
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":

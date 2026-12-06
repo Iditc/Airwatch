@@ -9,12 +9,10 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.data.database import get_connection
-from src.data.loader import WHO_THRESHOLDS
+from src.data.loader import ISRAEL_THRESHOLDS, WHO_THRESHOLDS
 
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
 EVENTS_DIR = DATA_DIR / "events"
-
-ISRAEL_THRESHOLDS = {"co": 26.0, "no2": 0.106, "o3": 0.082, "so2": 0.134}
 POLLUTANT_LABELS = {"no2": "NO₂", "o3": "O₃", "co": "CO", "so2": "SO₂"}
 SEVERITY_COLORS = {"critical": "#EF4444", "high": "#F97316", "medium": "#EAB308", "low": "#22C55E"}
 

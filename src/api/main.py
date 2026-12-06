@@ -336,6 +336,8 @@ async def get_anomalies() -> list[AnomalyEvent]:
     if EVENTS_DIR.exists():
         for f in sorted(EVENTS_DIR.glob("*.json"), reverse=True):
             data = json.loads(f.read_text(encoding="utf-8"))
+            if not isinstance(data, list):
+                continue
             for item in data:
                 events.append(AnomalyEvent(**item))
     return events
