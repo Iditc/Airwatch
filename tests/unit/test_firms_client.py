@@ -168,3 +168,47 @@ class TestFetchHotspotsKeyRedaction:
                 fetch_hotspots(days=1, sources=["VIIRS_NOAA20_NRT"])
 
             assert secret not in str(exc_info.value)
+
+
+class TestFetchHotspotsMalformedRows:
+    """Malformed CSV rows must be skipped, not crash the whole fetch."""
+
+    def _make_csv(self, rows_text: str) -> str:
+        return (
+            "latitude,longitude,acq_date,acq_time,satellite,confidence,frp,bright_ti4,daynight\n"
+            + rows_text
+        )
+
+    def test_skips_row_with_missing_latitude(self) -> None:
+        csv_text = self._make_csv(
+            "32.08,34.78,2026-12-01,0100,N20,nominal,1.5,300.0,D\n"
+            ",34.78,2026-12-01,0200,N20,nominal,1.5,300.0,D\n"
+        )
+        response = httpx.Response(200, text=csv_text, request=httpx.Request("GET", "http://test"))
+
+        with (
+            patch("src.data.firms_client.get_map_key", return_value="key"),
+            patch("src.data.firms_client.httpx.Client") as mock_cls,
+        ):
+            mock_client = mock_cls.return_value.__enter__.return_value
+            mock_client.get.return_value = response
+
+            result = fetch_hotspots(days=1, sources=["VIIRS_NOAA20_NRT"])
+            assert len(result) == 1
+
+    def test_skips_row_with_non_numeric_longitude(self) -> None:
+        csv_text = self._make_csv(
+            "32.08,34.78,2026-12-01,0100,N20,nominal,1.5,300.0,D\n"
+            "32.08,INVALID,2026-12-01,0200,N20,nominal,1.5,300.0,D\n"
+        )
+        response = httpx.Response(200, text=csv_text, request=httpx.Request("GET", "http://test"))
+
+        with (
+            patch("src.data.firms_client.get_map_key", return_value="key"),
+            patch("src.data.firms_client.httpx.Client") as mock_cls,
+        ):
+            mock_client = mock_cls.return_value.__enter__.return_value
+            mock_client.get.return_value = response
+
+            result = fetch_hotspots(days=1, sources=["VIIRS_NOAA20_NRT"])
+            assert len(result) == 1

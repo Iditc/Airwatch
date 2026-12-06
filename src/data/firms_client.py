@@ -2,12 +2,16 @@
 
 import csv
 import io
+import logging
 import math
 import os
 from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 load_dotenv(Path(__file__).parent.parent.parent / ".env")
 
@@ -118,8 +122,11 @@ def fetch_hotspots(
 
             reader = csv.DictReader(io.StringIO(resp.text))
             for row in reader:
-                lat = float(row["latitude"])
-                lon = float(row["longitude"])
+                try:
+                    lat = float(row["latitude"])
+                    lon = float(row["longitude"])
+                except (KeyError, ValueError, TypeError):
+                    continue
                 if not is_in_israel(lat, lon):
                     continue
                 row["source"] = source

@@ -27,21 +27,27 @@ def main() -> None:
         create_tables(conn)
 
         rows = []
+        skipped = 0
         for h in hotspots:
-            rows.append(
-                (
-                    float(h["latitude"]),
-                    float(h["longitude"]),
-                    h["acq_date"],
-                    h["acq_time"],
-                    h["satellite"],
-                    h.get("confidence", "nominal"),
-                    float(h["frp"]) if h.get("frp") else None,
-                    float(h["bright_ti4"]) if h.get("bright_ti4") else None,
-                    h.get("daynight", ""),
-                    h["source"],
+            try:
+                rows.append(
+                    (
+                        float(h["latitude"]),
+                        float(h["longitude"]),
+                        h["acq_date"],
+                        h["acq_time"],
+                        h["satellite"],
+                        h.get("confidence", "nominal"),
+                        float(h["frp"]) if h.get("frp") else None,
+                        float(h["bright_ti4"]) if h.get("bright_ti4") else None,
+                        h.get("daynight", ""),
+                        h["source"],
+                    )
                 )
-            )
+            except (KeyError, ValueError, TypeError):
+                skipped += 1
+        if skipped:
+            print(f"  Skipped {skipped} malformed rows")
 
         before = conn.execute("SELECT COUNT(*) FROM fire_hotspots").fetchone()[0]
         conn.executemany(
