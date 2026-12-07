@@ -132,9 +132,9 @@ class TestAddAnomalyLabels:
         df = pd.concat([df1, df2, df3], ignore_index=True)
         original_len = len(df)
         result = add_anomaly_labels(df)
-        assert (
-            len(result) == original_len
-        ), f"add_anomaly_labels lost {original_len - len(result)} rows"
+        assert len(result) == original_len, (
+            f"add_anomaly_labels lost {original_len - len(result)} rows"
+        )
 
     def test_multi_station_labels_independent(self) -> None:
         """Labels on one station must not affect another."""

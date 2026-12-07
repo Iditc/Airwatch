@@ -57,9 +57,9 @@ class TestWHOThresholds:
         """WHO guidelines should be stricter (lower) than Israeli standards."""
         for pollutant in WHO_THRESHOLDS:
             if pollutant in ISRAEL_THRESHOLDS:
-                assert (
-                    WHO_THRESHOLDS[pollutant]["value"] < ISRAEL_THRESHOLDS[pollutant]
-                ), f"WHO {pollutant} threshold should be stricter than Israeli"
+                assert WHO_THRESHOLDS[pollutant]["value"] < ISRAEL_THRESHOLDS[pollutant], (
+                    f"WHO {pollutant} threshold should be stricter than Israeli"
+                )
 
     def test_o3_uses_8h_window(self) -> None:
         assert WHO_THRESHOLDS["o3"]["window_hours"] == 8

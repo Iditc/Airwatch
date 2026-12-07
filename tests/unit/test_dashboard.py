@@ -62,12 +62,12 @@ class TestWHOThresholdRollingAverage:
         from src.dashboard.app import WHO_THRESHOLDS as DASHBOARD_WHO
 
         for pollutant, threshold in DASHBOARD_WHO.items():
-            assert isinstance(
-                threshold, dict
-            ), f"Dashboard WHO_THRESHOLDS[{pollutant}] should be a dict, not {type(threshold)}"
-            assert (
-                "window_hours" in threshold
-            ), f"Dashboard WHO_THRESHOLDS[{pollutant}] missing window_hours"
+            assert isinstance(threshold, dict), (
+                f"Dashboard WHO_THRESHOLDS[{pollutant}] should be a dict, not {type(threshold)}"
+            )
+            assert "window_hours" in threshold, (
+                f"Dashboard WHO_THRESHOLDS[{pollutant}] missing window_hours"
+            )
             assert "value" in threshold, f"Dashboard WHO_THRESHOLDS[{pollutant}] missing value"
 
     def test_loader_who_thresholds_have_window_info(self) -> None:
