@@ -57,9 +57,9 @@ class TestAlertPromptIncludesUnit:
 
         unit_keywords = ["ppm", "ppb", "µg/m³", "mg/m³"]
         has_unit = any(unit in user_content for unit in unit_keywords)
-        assert has_unit, (
-            f"The alert prompt does not include a measurement unit.\n" f"Prompt:\n{user_content}"
-        )
+        assert (
+            has_unit
+        ), f"The alert prompt does not include a measurement unit.\nPrompt:\n{user_content}"
 
     def test_anomaly_event_has_no_unit_field(self) -> None:
         """AnomalyEvent currently lacks a unit field — the agent must derive it."""

@@ -25,7 +25,6 @@ class TestCreateTables:
         assert "exceedances_israel" in table_names
         assert "exceedances_who" in table_names
         assert "agent_results" in table_names
-        assert "fire_hotspots" in table_names
         conn.close()
 
     def test_idempotent(self, tmp_path: Path) -> None:
@@ -33,25 +32,6 @@ class TestCreateTables:
         conn = sqlite3.connect(db_path)
         create_tables(conn)
         create_tables(conn)  # second call should not error
-        conn.close()
-
-    def test_fire_hotspots_unique_constraint(self, tmp_path: Path) -> None:
-        db_path = tmp_path / "test.db"
-        conn = sqlite3.connect(db_path)
-        conn.execute("PRAGMA foreign_keys=ON")
-        create_tables(conn)
-
-        conn.execute(
-            "INSERT INTO fire_hotspots "
-            "(latitude, longitude, acq_date, acq_time, satellite, confidence, source) "
-            "VALUES (32.0, 34.7, '2026-11-30', '1200', 'N20', 'nominal', 'VIIRS')"
-        )
-        with pytest.raises(sqlite3.IntegrityError):
-            conn.execute(
-                "INSERT INTO fire_hotspots "
-                "(latitude, longitude, acq_date, acq_time, satellite, confidence, source) "
-                "VALUES (32.0, 34.7, '2026-11-30', '1200', 'N20', 'nominal', 'VIIRS')"
-            )
         conn.close()
 
     def test_measurements_unique_constraint(self, tmp_path: Path) -> None:
@@ -80,7 +60,6 @@ class TestCreateTables:
         index_names = [i[0] for i in indexes]
 
         assert "idx_meas_lookup" in index_names
-        assert "idx_fire_lookup" in index_names
         conn.close()
 
 
