@@ -15,6 +15,7 @@ dependencies = [
     "torch>=2.2",
 
     # Agents & LLM
+    "anthropic>=0.40",
     "langgraph>=0.2",
     "langchain>=0.3",
     "langchain-anthropic>=0.2",
@@ -26,6 +27,9 @@ dependencies = [
     "streamlit>=1.39",
     "folium>=0.18",
     "plotly>=5.24",
+
+    # Config
+    "python-dotenv>=1.0",
 
     # Schemas & Validation
     "pydantic>=2.9",
@@ -43,6 +47,7 @@ dev = [
     "pytest>=8.3",
     "pytest-cov>=6.0",
     "pytest-asyncio>=0.24",
+    "freezegun>=1.3",
     "ruff>=0.7",
     "mypy>=1.13",
     "pre-commit>=4.0",

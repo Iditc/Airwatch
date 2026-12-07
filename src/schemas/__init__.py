@@ -7,7 +7,6 @@ from src.schemas.agent_io import (
     WeatherContext,
 )
 from src.schemas.anomaly import (
-    AnomalyBatch,
     AnomalyEvent,
     DetectionMethod,
     Pollutant,
@@ -16,7 +15,6 @@ from src.schemas.anomaly import (
 from src.schemas.api import AQIReading, HealthStatus, StationInfo, WeatherReading
 
 __all__ = [
-    "AnomalyBatch",
     "AnomalyEvent",
     "DetectionMethod",
     "Pollutant",
