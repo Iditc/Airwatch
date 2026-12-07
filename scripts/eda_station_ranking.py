@@ -68,14 +68,13 @@ def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
 
         window = SECONDARY_WINDOW_HOURS[pollutant]
         window_td = f"{window}h"
-        min_obs = max(1, window // 2)
         stats = []
         for name, group in subset.groupby("short"):
             n = len(group)
             exceed_primary = (group["value"] > thresh["primary"]).sum()
 
             sorted_g = group.sort_values("timestamp").set_index("timestamp")
-            rolling_avg = sorted_g["value"].rolling(window_td, min_periods=min_obs).mean()
+            rolling_avg = sorted_g["value"].rolling(window_td, min_periods=1).mean()
             n_windows = rolling_avg.notna().sum()
             exceed_secondary = int((rolling_avg > thresh["secondary"]).sum())
 
@@ -181,9 +180,8 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
         thresh_val = THRESHOLDS[pollutant]["secondary"]
         window = SECONDARY_WINDOW_HOURS[pollutant]
         window_td = f"{window}h"
-        min_obs = max(1, window // 2)
         sorted_g = group.sort_values("timestamp").set_index("timestamp")
-        rolling_avg = sorted_g["value"].rolling(window_td, min_periods=min_obs).mean()
+        rolling_avg = sorted_g["value"].rolling(window_td, min_periods=1).mean()
         n_windows = int(rolling_avg.notna().sum())
         pct = 100 * float((rolling_avg > thresh_val).sum()) / n_windows if n_windows > 0 else 0.0
         rows.append(
