@@ -33,16 +33,15 @@ def _make_event(**overrides: Any) -> AnomalyEvent:
 class TestAlertPromptIncludesUnit:
     """The LLM prompt must include the measurement unit so the alert is accurate."""
 
-    def test_prompt_contains_unit(self) -> None:
-        """The user message sent to Claude must include the unit (e.g., ppm)."""
+    def test_prompt_omits_unit_when_unknown(self) -> None:
+        """When unit is None, the prompt must not include a spurious unit like 'ppm'."""
         from unittest.mock import MagicMock
 
         from src.agents.alert_agent import AlertAgent
 
-        event = _make_event()
+        event = _make_event()  # unit defaults to None
         agent = AlertAgent(api_key="test-key")
 
-        # Mock the Anthropic API and capture what was sent
         mock_response = MagicMock()
         mock_response.content = [MagicMock(type="text", text='{"title": "test", "body": "test"}')]
         agent.client = MagicMock()
@@ -50,16 +49,12 @@ class TestAlertPromptIncludesUnit:
 
         agent.generate_alert(event)
 
-        # Extract the prompt that was sent to Claude
         call_kwargs = agent.client.messages.create.call_args
         messages = call_kwargs.kwargs.get("messages") or call_kwargs[1].get("messages")
         user_content = messages[0]["content"]
 
-        unit_keywords = ["ppm", "ppb", "µg/m³", "mg/m³"]
-        has_unit = any(unit in user_content for unit in unit_keywords)
-        assert has_unit, (
-            f"The alert prompt does not include a measurement unit.\nPrompt:\n{user_content}"
-        )
+        assert "ppm" not in user_content, "Unit should not default to ppm when unknown"
+        assert "None" not in user_content, "None should not appear as a unit string"
 
     def test_prompt_uses_event_unit(self) -> None:
         """The prompt must use the unit from the event, not a hardcoded value."""

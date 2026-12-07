@@ -62,14 +62,14 @@ class AlertAgent:
         pollutant_name = POLLUTANT_NAMES.get(event.pollutant.value, event.pollutant.value)
         severity = event.severity.value
 
-        unit = event.unit
+        unit_str = f" {event.unit}" if event.unit else ""
 
         user_message = (
             f"Anomaly detected:\n"
             f"- Station: {event.station_name}\n"
             f"- Pollutant: {pollutant_name}\n"
-            f"- Current value: {event.value:g} {unit}\n"
-            f"- Baseline (normal): {event.baseline_value:g} {unit}\n"
+            f"- Current value: {event.value:g}{unit_str}\n"
+            f"- Baseline (normal): {event.baseline_value:g}{unit_str}\n"
             f"- Anomaly score: {event.anomaly_score:.2f}\n"
             f"- Severity: {severity}\n"
             f"- Time: {event.timestamp.isoformat()}\n\n"
