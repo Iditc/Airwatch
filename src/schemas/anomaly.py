@@ -38,6 +38,7 @@ class AnomalyEvent(BaseModel):
     pollutant: Pollutant
     value: float = Field(description="Measured pollutant value")
     baseline_value: float = Field(description="Expected normal value")
+    unit: str = Field(default="ppm", description="Measurement unit (ppm, ppb, µg/m³, AQI)")
     anomaly_score: float = Field(ge=0.0, le=1.0, description="Score from 0 (normal) to 1 (extreme)")
     severity: Severity
     detection_method: DetectionMethod

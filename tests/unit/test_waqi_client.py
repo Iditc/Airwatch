@@ -1,4 +1,4 @@
-"""Tests for WAQI client: token handling, response parsing."""
+"""Tests for WAQI client: token handling, response parsing, log suppression."""
 
 from unittest.mock import MagicMock, patch
 
@@ -169,6 +169,38 @@ class TestTokenRedactedOnHTTPError:
             client._get("https://api.waqi.info/search/", params={"keyword": "test"})
 
         assert secret not in str(exc_info.value)
+
+
+class TestLogSuppression:
+    """HTTPX INFO logs include the full request URL with the token — they must be suppressed."""
+
+    def test_httpx_logger_suppressed_to_warning(self) -> None:
+        import logging
+
+        assert logging.getLogger("httpx").level >= logging.WARNING
+        assert logging.getLogger("httpcore").level >= logging.WARNING
+
+    def test_token_not_in_log_output(self, client: WAQIClient) -> None:
+        """A successful request must not log the token at WARNING or above."""
+        import logging
+        from logging.handlers import MemoryHandler
+
+        handler = MemoryHandler(capacity=100)
+        httpx_logger = logging.getLogger("httpx")
+        httpx_logger.addHandler(handler)
+
+        try:
+
+            def ok_handler(request: httpx.Request) -> httpx.Response:
+                return httpx.Response(200, json={"status": "ok", "data": []})
+
+            client.client = httpx.Client(transport=httpx.MockTransport(ok_handler))
+            client._get("https://api.waqi.info/search/", params={"keyword": "test"})
+
+            for record in handler.buffer:
+                assert "test-token-123" not in record.getMessage()
+        finally:
+            httpx_logger.removeHandler(handler)
 
 
 class TestContextManager:

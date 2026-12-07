@@ -61,9 +61,23 @@ class TestAlertPromptIncludesUnit:
             f"The alert prompt does not include a measurement unit.\nPrompt:\n{user_content}"
         )
 
-    def test_anomaly_event_has_no_unit_field(self) -> None:
-        """AnomalyEvent currently lacks a unit field — the agent must derive it."""
-        event = _make_event()
-        assert not hasattr(event, "unit"), (
-            "AnomalyEvent now has a unit field — update generate_alert to use it"
-        )
+    def test_prompt_uses_event_unit(self) -> None:
+        """The prompt must use the unit from the event, not a hardcoded value."""
+        from unittest.mock import MagicMock
+
+        from src.agents.alert_agent import AlertAgent
+
+        event = _make_event(unit="µg/m³")
+        agent = AlertAgent(api_key="test-key")
+
+        mock_response = MagicMock()
+        mock_response.content = [MagicMock(type="text", text='{"title": "t", "body": "b"}')]
+        agent.client = MagicMock()
+        agent.client.messages.create.return_value = mock_response
+
+        agent.generate_alert(event)
+
+        call_kwargs = agent.client.messages.create.call_args
+        messages = call_kwargs.kwargs.get("messages") or call_kwargs[1].get("messages")
+        user_content = messages[0]["content"]
+        assert "µg/m³" in user_content
