@@ -1,6 +1,7 @@
 """Rank stations by pollution levels against regulatory thresholds."""
 
 from pathlib import Path
+from typing import cast
 
 import matplotlib.pyplot as plt
 import pandas as pd
@@ -52,6 +53,22 @@ SECONDARY_WINDOW_HOURS: dict[str, int] = {
 }
 
 
+def _rolling_stats(group: pd.DataFrame, window: int, threshold: float) -> tuple[int, int, float]:
+    """Compute rolling-window exceedances and mean data coverage.
+
+    Returns (n_windows, exceed_count, mean_coverage) where mean_coverage
+    is the average fraction of expected hourly readings present per window.
+    """
+    sorted_g = group.sort_values("timestamp").set_index("timestamp")
+    window_td = f"{window}h"
+    rolling_avg = sorted_g["value"].rolling(window_td, min_periods=1).mean()
+    rolling_count = sorted_g["value"].rolling(window_td, min_periods=1).count()
+    n_windows = int(rolling_avg.notna().sum())
+    exceed = int((rolling_avg > threshold).sum())
+    coverage = float(rolling_count.mean() / window) if n_windows > 0 else 0.0
+    return n_windows, exceed, min(coverage, 1.0)
+
+
 def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
     """Print station ranking per pollutant with threshold exceedances."""
     df = measurements.merge(stations[["station_id", "name"]], on="station_id", how="left")
@@ -67,16 +84,14 @@ def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
         print("=" * 70)
 
         window = SECONDARY_WINDOW_HOURS[pollutant]
-        window_td = f"{window}h"
         stats = []
         for name, group in subset.groupby("short"):
             n = len(group)
             exceed_primary = (group["value"] > thresh["primary"]).sum()
 
-            sorted_g = group.sort_values("timestamp").set_index("timestamp")
-            rolling_avg = sorted_g["value"].rolling(window_td, min_periods=1).mean()
-            n_windows = rolling_avg.notna().sum()
-            exceed_secondary = int((rolling_avg > thresh["secondary"]).sum())
+            n_windows, exceed_secondary, coverage = _rolling_stats(
+                group, window, cast("float", thresh["secondary"])
+            )
 
             stats.append(
                 {
@@ -88,6 +103,7 @@ def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
                     "pct_primary": 100 * exceed_primary / n,
                     "exceed_secondary": exceed_secondary,
                     "pct_secondary": 100 * exceed_secondary / n_windows if n_windows > 0 else 0.0,
+                    "coverage": coverage,
                     "count": n,
                 }
             )
@@ -100,7 +116,8 @@ def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
                 f"p95={row['p95']:8.4f} | "
                 f"max={row['max']:8.4f} | "
                 f">{thresh['primary']:g}: {row['pct_primary']:5.1f}% | "
-                f">{thresh['secondary']:g}: {row['pct_secondary']:5.1f}%"
+                f">{thresh['secondary']:g}: {row['pct_secondary']:5.1f}% | "
+                f"cov={row['coverage']:4.0%}"
             )
 
         winner = stats_df.iloc[0]
@@ -177,18 +194,16 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
 
     rows = []
     for (name, pollutant), group in df.groupby(["short", "pollutant"]):
-        thresh_val = THRESHOLDS[pollutant]["secondary"]
+        thresh_val = cast("float", THRESHOLDS[pollutant]["secondary"])
         window = SECONDARY_WINDOW_HOURS[pollutant]
-        window_td = f"{window}h"
-        sorted_g = group.sort_values("timestamp").set_index("timestamp")
-        rolling_avg = sorted_g["value"].rolling(window_td, min_periods=1).mean()
-        n_windows = int(rolling_avg.notna().sum())
-        pct = 100 * float((rolling_avg > thresh_val).sum()) / n_windows if n_windows > 0 else 0.0
+        n_windows, exceed, coverage = _rolling_stats(group, window, thresh_val)
+        pct = 100 * exceed / n_windows if n_windows > 0 else 0.0
         rows.append(
             {
                 "station": name,
                 "pollutant": pollutant.upper(),
                 "pct_exceed": round(pct, 1),
+                "coverage": round(coverage, 2),
             }
         )
 
@@ -197,6 +212,12 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
         index="station",
         columns="pollutant",
         values="pct_exceed",
+        fill_value=0,
+    )
+    cov_pivot = exc_df.pivot_table(
+        index="station",
+        columns="pollutant",
+        values="coverage",
         fill_value=0,
     )
 
@@ -212,16 +233,27 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
     for i in range(len(pivot.index)):
         for j in range(len(pivot.columns)):
             val = pivot.values[i, j]
+            cov = cov_pivot.values[i, j]
             color = "white" if val > 40 else "black"
             ax.text(
                 j,
-                i,
+                i - 0.12,
                 f"{val:.1f}%",
                 ha="center",
                 va="center",
                 fontsize=11,
                 fontweight="bold",
                 color=color,
+            )
+            ax.text(
+                j,
+                i + 0.22,
+                f"cov {cov:.0%}",
+                ha="center",
+                va="center",
+                fontsize=7,
+                color=color,
+                alpha=0.7,
             )
 
     plt.colorbar(im, ax=ax, label="% Readings Above Threshold")
