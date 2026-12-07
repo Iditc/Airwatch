@@ -5,7 +5,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from src.data.loader import load_raw_data, short_name
+from src.data.loader import WHO_THRESHOLDS, load_raw_data, short_name
 
 FIGURES_DIR = Path(__file__).parent.parent / "results" / "figures"
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -20,6 +20,7 @@ THRESHOLDS = {
         "label_secondary": "Israel 8h (9 ppm)",
         "primary": 26,
         "secondary": 9,
+        "window_hours": WHO_THRESHOLDS["co"]["window_hours"],
     },
     "no2": {
         "unit": "ppm",
@@ -27,6 +28,7 @@ THRESHOLDS = {
         "label_secondary": "WHO annual (0.013 ppm)",
         "primary": 0.106,
         "secondary": 0.013,
+        "window_hours": WHO_THRESHOLDS["no2"]["window_hours"],
     },
     "o3": {
         "unit": "ppm",
@@ -34,6 +36,7 @@ THRESHOLDS = {
         "label_secondary": "WHO 8h (0.051 ppm)",
         "primary": 0.082,
         "secondary": 0.051,
+        "window_hours": WHO_THRESHOLDS["o3"]["window_hours"],
     },
     "so2": {
         "unit": "ppm",
@@ -41,6 +44,7 @@ THRESHOLDS = {
         "label_secondary": "WHO 24h (0.015 ppm)",
         "primary": 0.134,
         "secondary": 0.015,
+        "window_hours": WHO_THRESHOLDS["so2"]["window_hours"],
     },
 }
 
@@ -56,14 +60,20 @@ def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
 
         print("=" * 70)
         print(f"  {pollutant.upper()} ({thresh['unit']})")
-        print(f"  Thresholds: {thresh['label_primary']} | " f"{thresh['label_secondary']}")
+        print(f"  Thresholds: {thresh['label_primary']} | {thresh['label_secondary']}")
         print("=" * 70)
 
+        window = thresh["window_hours"]
         stats = []
         for name, group in subset.groupby("short"):
             n = len(group)
             exceed_primary = (group["value"] > thresh["primary"]).sum()
-            exceed_secondary = (group["value"] > thresh["secondary"]).sum()
+
+            sorted_g = group.sort_values("timestamp")
+            rolling_avg = sorted_g["value"].rolling(window=window, min_periods=window).mean()
+            n_windows = rolling_avg.notna().sum()
+            exceed_secondary = int((rolling_avg > thresh["secondary"]).sum())
+
             stats.append(
                 {
                     "station": name,
@@ -73,7 +83,7 @@ def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
                     "exceed_primary": exceed_primary,
                     "pct_primary": 100 * exceed_primary / n,
                     "exceed_secondary": exceed_secondary,
-                    "pct_secondary": 100 * exceed_secondary / n,
+                    "pct_secondary": 100 * exceed_secondary / n_windows if n_windows > 0 else 0.0,
                     "count": n,
                 }
             )
@@ -163,8 +173,12 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
 
     rows = []
     for (name, pollutant), group in df.groupby(["short", "pollutant"]):
-        thresh = THRESHOLDS[pollutant]["secondary"]
-        pct = 100 * (group["value"] > thresh).sum() / len(group)
+        thresh_val = THRESHOLDS[pollutant]["secondary"]
+        window = THRESHOLDS[pollutant]["window_hours"]
+        sorted_g = group.sort_values("timestamp")
+        rolling_avg = sorted_g["value"].rolling(window=window, min_periods=window).mean()
+        n_windows = int(rolling_avg.notna().sum())
+        pct = 100 * float((rolling_avg > thresh_val).sum()) / n_windows if n_windows > 0 else 0.0
         rows.append(
             {
                 "station": name,

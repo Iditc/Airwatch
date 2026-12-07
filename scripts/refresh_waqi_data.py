@@ -21,7 +21,9 @@ WAQI_TO_STATION: dict[str, str] = {
     "5781": "4938",  # Haifa (Atzmaout)
     "5783": "6524",  # Tel Aviv
     "5784": "6635",  # Jerusalem
-    "5782": "11049",  # Pardes Hanna
+    # Feed 5782 removed: labelled "Pardes Hanna" but was mapped to station
+    # 11049 (Antokolsky, Tel Aviv ~40 km away). Re-add after verifying the
+    # feed's identity via the WAQI API.
 }
 
 # EPA AQI breakpoint tables: (AQI_low, AQI_high, C_low, C_high)
@@ -134,32 +136,6 @@ def fetch_station(token: str, waqi_id: str) -> list[dict]:
             }
         )
         print(f"  {station_name} | {pollutant}: AQI {aqi_val} -> {ppm:.6f} ppm")
-
-    # Extract daily forecast data (WAQI provides ~6 days for o3, pm10, pm25)
-    forecast = feed.get("forecast", {}).get("daily", {})
-    for poll_key, our_key in [("o3", "o3")]:
-        if poll_key not in forecast:
-            continue
-        for day in forecast[poll_key]:
-            avg_aqi = day.get("avg")
-            day_str = day.get("day")
-            if avg_aqi is None or day_str is None:
-                continue
-            ppm = aqi_to_ppm(our_key, float(avg_aqi))
-            if ppm is None:
-                continue
-            day_ts = datetime.fromisoformat(f"{day_str}T12:00:00+02:00")
-            rows.append(
-                {
-                    "timestamp": day_ts,
-                    "station_id": station_id,
-                    "pollutant": our_key,
-                    "value": ppm,
-                    "unit": "ppm",
-                    "is_gap": False,
-                }
-            )
-        print(f"  {station_name} | o3 forecast: {len(forecast[poll_key])} days")
 
     return rows
 
