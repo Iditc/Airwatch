@@ -20,7 +20,6 @@ THRESHOLDS = {
         "label_secondary": "Israel 8h (9 ppm)",
         "primary": 26,
         "secondary": 9,
-        "window_hours": WHO_THRESHOLDS["co"]["window_hours"],
     },
     "no2": {
         "unit": "ppm",
@@ -28,7 +27,6 @@ THRESHOLDS = {
         "label_secondary": "WHO annual (0.013 ppm)",
         "primary": 0.106,
         "secondary": 0.013,
-        "window_hours": WHO_THRESHOLDS["no2"]["window_hours"],
     },
     "o3": {
         "unit": "ppm",
@@ -36,7 +34,6 @@ THRESHOLDS = {
         "label_secondary": "WHO 8h (0.051 ppm)",
         "primary": 0.082,
         "secondary": 0.051,
-        "window_hours": WHO_THRESHOLDS["o3"]["window_hours"],
     },
     "so2": {
         "unit": "ppm",
@@ -44,8 +41,14 @@ THRESHOLDS = {
         "label_secondary": "WHO 24h (0.015 ppm)",
         "primary": 0.134,
         "secondary": 0.015,
-        "window_hours": WHO_THRESHOLDS["so2"]["window_hours"],
     },
+}
+
+SECONDARY_WINDOW_HOURS: dict[str, int] = {
+    "co": 8,
+    "no2": WHO_THRESHOLDS["no2"]["window_hours"],
+    "o3": WHO_THRESHOLDS["o3"]["window_hours"],
+    "so2": WHO_THRESHOLDS["so2"]["window_hours"],
 }
 
 
@@ -63,14 +66,16 @@ def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
         print(f"  Thresholds: {thresh['label_primary']} | {thresh['label_secondary']}")
         print("=" * 70)
 
-        window = thresh["window_hours"]
+        window = SECONDARY_WINDOW_HOURS[pollutant]
+        window_td = f"{window}h"
+        min_obs = max(1, window // 2)
         stats = []
         for name, group in subset.groupby("short"):
             n = len(group)
             exceed_primary = (group["value"] > thresh["primary"]).sum()
 
-            sorted_g = group.sort_values("timestamp")
-            rolling_avg = sorted_g["value"].rolling(window=window, min_periods=window).mean()
+            sorted_g = group.sort_values("timestamp").set_index("timestamp")
+            rolling_avg = sorted_g["value"].rolling(window_td, min_periods=min_obs).mean()
             n_windows = rolling_avg.notna().sum()
             exceed_secondary = int((rolling_avg > thresh["secondary"]).sum())
 
@@ -174,9 +179,11 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
     rows = []
     for (name, pollutant), group in df.groupby(["short", "pollutant"]):
         thresh_val = THRESHOLDS[pollutant]["secondary"]
-        window = THRESHOLDS[pollutant]["window_hours"]
-        sorted_g = group.sort_values("timestamp")
-        rolling_avg = sorted_g["value"].rolling(window=window, min_periods=window).mean()
+        window = SECONDARY_WINDOW_HOURS[pollutant]
+        window_td = f"{window}h"
+        min_obs = max(1, window // 2)
+        sorted_g = group.sort_values("timestamp").set_index("timestamp")
+        rolling_avg = sorted_g["value"].rolling(window_td, min_periods=min_obs).mean()
         n_windows = int(rolling_avg.notna().sum())
         pct = 100 * float((rolling_avg > thresh_val).sum()) / n_windows if n_windows > 0 else 0.0
         rows.append(
