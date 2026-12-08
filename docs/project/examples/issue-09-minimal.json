@@ -1,0 +1,16 @@
+{
+  "event": {
+    "event_id": "issue-09-pm10-example",
+    "station_id": "synthetic-1",
+    "station_name": "Example station in Tel Aviv",
+    "timestamp": "2026-11-18T09:00:00+02:00",
+    "pollutant": "pm10",
+    "value": 120,
+    "baseline_value": 40,
+    "anomaly_score": 0.85,
+    "severity": "high",
+    "detection_method": "zscore",
+    "latitude": 32.0853,
+    "longitude": 34.7818
+  }
+}
