@@ -31,7 +31,7 @@ def test_invalid_request_stops_before_retrieval(
     value: str | float | None,
     location: tuple[str, ...],
 ) -> None:
-    payload = json.loads(EXAMPLE.read_bytes())
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     if value is None:
         del payload["event"][field]
     else:
@@ -53,7 +53,7 @@ def test_invalid_request_stops_before_retrieval(
 def test_minimal_request_reaches_retrieval(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, options: GraphOptions, attempts: int
 ) -> None:
-    payload = json.loads(EXAMPLE.read_bytes())
+    payload = json.loads(EXAMPLE.read_text(encoding="utf-8"))
     database = tmp_path / "knowledge.sqlite3"
     calls = []
 

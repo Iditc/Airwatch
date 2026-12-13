@@ -65,7 +65,7 @@ def run_graph(database: Path, analysis: Mock, review: Mock, *, max_attempts: int
     graph = build_root_cause_graph(
         database, analysis_model=analysis, review_model=review, max_attempts=max_attempts
     )
-    return cast("dict", graph.invoke({"payload": json.loads(EXAMPLE.read_bytes())}))
+    return cast("dict", graph.invoke({"payload": json.loads(EXAMPLE.read_text(encoding="utf-8"))}))
 
 
 def test_empty_evidence_skips_models(database: Path) -> None:
