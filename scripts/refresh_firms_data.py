@@ -41,8 +41,8 @@ def main() -> None:
                         h["acq_time"],
                         h["satellite"],
                         h.get("confidence", "nominal"),
-                        float(h["frp"]) if h.get("frp") else None,
-                        float(h["bright_ti4"]) if h.get("bright_ti4") else None,
+                        float(h["frp"]) if h.get("frp") not in (None, "") else None,
+                        float(h["bright_ti4"]) if h.get("bright_ti4") not in (None, "") else None,
                         h.get("daynight", ""),
                         h["source"],
                     )

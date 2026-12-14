@@ -137,6 +137,48 @@ class TestFiresNearbyEndpoint:
         assert response.status_code == 200
         assert response.json() == []
 
+    def test_returns_nearby_hotspots_sorted_by_distance(self, test_db: Path) -> None:
+        conn = sqlite3.connect(test_db)
+        conn.execute(
+            "INSERT INTO fire_hotspots "
+            "(latitude, longitude, acq_date, acq_time, satellite, confidence, frp, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (32.065, 34.780, "2026-12-10", "0100", "N20", "nominal", 1.5, "VIIRS_NOAA20_NRT"),
+        )
+        conn.execute(
+            "INSERT INTO fire_hotspots "
+            "(latitude, longitude, acq_date, acq_time, satellite, confidence, frp, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (32.070, 34.785, "2026-12-10", "0200", "N20", "high", 3.0, "VIIRS_NOAA20_NRT"),
+        )
+        conn.execute(
+            "INSERT INTO fire_hotspots "
+            "(latitude, longitude, acq_date, acq_time, satellite, confidence, frp, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (40.000, 30.000, "2026-12-10", "0300", "N20", "nominal", 0.5, "VIIRS_NOAA20_NRT"),
+        )
+        conn.commit()
+        conn.close()
+
+        def override_get_db() -> Generator[sqlite3.Connection, None, None]:
+            c = get_connection(test_db)
+            try:
+                yield c
+            finally:
+                c.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        try:
+            with TestClient(app) as c:
+                resp = c.get("/fires/nearby?station_id=6524&radius_km=50&days=30")
+                assert resp.status_code == 200
+                fires = resp.json()
+                assert len(fires) == 2
+                assert fires[0]["distance_km"] <= fires[1]["distance_km"]
+                assert fires[0]["confidence"] in ("nominal", "high")
+        finally:
+            app.dependency_overrides.clear()
+
 
 class TestStationHealthEndpoint:
     def test_returns_health_for_known_station(self, client: TestClient) -> None:

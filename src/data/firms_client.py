@@ -108,6 +108,7 @@ def fetch_hotspots(
 
     with httpx.Client(timeout=30) as client:
         for source in sources:
+            # FIRMS API requires the key as a path segment (no query-param option).
             url = f"{FIRMS_BASE}/{key}/{source}/{bbox}/{days}"
             resp = client.get(url)
             try:
@@ -116,7 +117,7 @@ def fetch_hotspots(
                 safe_url = str(exc.request.url).replace(key, "REDACTED")
                 raise httpx.HTTPStatusError(
                     message=f"HTTP {exc.response.status_code} for {safe_url}",
-                    request=exc.request,
+                    request=httpx.Request(exc.request.method, safe_url),
                     response=exc.response,
                 ) from None
 
@@ -158,8 +159,11 @@ def find_nearby_fires(
     """Filter hotspots within radius_km of a station, sorted by distance."""
     nearby: list[tuple[float, dict[str, str | float]]] = []
     for h in hotspots:
-        lat = float(h["latitude"])
-        lon = float(h["longitude"])
+        try:
+            lat = float(h["latitude"])
+            lon = float(h["longitude"])
+        except (KeyError, ValueError, TypeError):
+            continue
         dist = haversine_km(station_lat, station_lon, lat, lon)
         if dist <= radius_km:
             nearby.append((dist, {**h, "distance_km": round(dist, 1)}))
