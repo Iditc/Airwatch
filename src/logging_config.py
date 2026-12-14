@@ -1,6 +1,8 @@
 import logging
+from typing import cast
 
 import structlog
+from structlog.typing import FilteringBoundLogger
 
 
 def setup_logging(log_level: str = "INFO") -> None:
@@ -23,6 +25,6 @@ def setup_logging(log_level: str = "INFO") -> None:
     )
 
 
-def get_logger(name: str) -> structlog.stdlib.BoundLogger:
+def get_logger(name: str) -> FilteringBoundLogger:
     """Get a named logger instance."""
-    return structlog.get_logger(name)
+    return cast("FilteringBoundLogger", structlog.get_logger(name))
