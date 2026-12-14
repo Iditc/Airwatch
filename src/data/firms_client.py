@@ -103,7 +103,7 @@ def fetch_hotspots(
 ) -> list[dict[str, str]]:
     """Fetch fire hotspots from FIRMS API, filtered to Israel + 10 km buffer."""
     key = get_map_key()
-    sources = sources or SOURCES
+    sources = sources if sources is not None else SOURCES
     all_rows: list[dict[str, str]] = []
 
     with httpx.Client(timeout=30) as client:
