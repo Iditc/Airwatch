@@ -10,6 +10,9 @@ from src.data.firms_client import fetch_hotspots, find_nearby_fires
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
     days = 5
     if len(sys.argv) > 1:
         days = int(sys.argv[1])
