@@ -127,6 +127,8 @@ def fetch_hotspots(
                     lon = float(row["longitude"])
                 except (KeyError, ValueError, TypeError):
                     continue
+                if not (math.isfinite(lat) and math.isfinite(lon)):
+                    continue
                 if not is_in_israel(lat, lon):
                     continue
                 row["source"] = source

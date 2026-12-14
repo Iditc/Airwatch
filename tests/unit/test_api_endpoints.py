@@ -126,6 +126,18 @@ class TestNullCoordinatesHandling:
             app.dependency_overrides.clear()
 
 
+class TestFiresNearbyEndpoint:
+    def test_returns_empty_list_with_no_hotspots(self, client: TestClient) -> None:
+        response = client.get("/fires/nearby?station_id=6524")
+        assert response.status_code == 200
+        assert response.json() == []
+
+    def test_returns_empty_for_unknown_station(self, client: TestClient) -> None:
+        response = client.get("/fires/nearby?station_id=9999")
+        assert response.status_code == 200
+        assert response.json() == []
+
+
 class TestStationHealthEndpoint:
     def test_returns_health_for_known_station(self, client: TestClient) -> None:
         response = client.get("/stations/6524/health")

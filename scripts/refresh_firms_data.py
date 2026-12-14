@@ -21,13 +21,13 @@ def main() -> None:
     hotspots = fetch_hotspots(days=days)
     print(f"  {len(hotspots)} hotspots inside Israel (+10 km buffer)")
 
-    if not hotspots:
-        print("No fire data.")
-        return
-
     conn = get_connection()
     try:
         create_tables(conn)
+
+        if not hotspots:
+            print("No fire data.")
+            return
 
         rows = []
         skipped = 0
