@@ -144,3 +144,49 @@ class TestAddAnomalyLabels:
         result = add_anomaly_labels(df)
         s1_labels = result[result["station_id"] == "s1"]["label_israel"]
         assert s1_labels.sum() == 0, "Clean station should have no Israeli exceedances"
+
+    def test_sparse_readings_no_false_who_label(self) -> None:
+        """3 readings 25h apart must not trigger WHO label — each 24h window has 1 reading."""
+        timestamps = pd.to_datetime(
+            [
+                "2026-11-01T00:00:00+00:00",
+                "2026-11-02T01:00:00+00:00",
+                "2026-11-03T02:00:00+00:00",
+            ]
+        )
+        df = pd.DataFrame(
+            {
+                "timestamp": timestamps,
+                "station_id": "6524",
+                "pollutant": "no2",
+                "value": 0.050,
+                "unit": "ppm",
+                "is_gap": False,
+            }
+        )
+        result = add_anomaly_labels(df)
+        assert result["label_who"].sum() == 0, "Sparse readings should not produce WHO labels"
+
+    def test_dense_readings_trigger_who_label(self) -> None:
+        """3 readings within 24h above threshold must trigger WHO label."""
+        timestamps = pd.to_datetime(
+            [
+                "2026-11-01T00:00:00+00:00",
+                "2026-11-01T08:00:00+00:00",
+                "2026-11-01T16:00:00+00:00",
+            ]
+        )
+        df = pd.DataFrame(
+            {
+                "timestamp": timestamps,
+                "station_id": "6524",
+                "pollutant": "no2",
+                "value": 0.050,
+                "unit": "ppm",
+                "is_gap": False,
+            }
+        )
+        result = add_anomaly_labels(df)
+        assert result["label_who"].sum() > 0, (
+            "Dense readings above threshold should produce WHO labels"
+        )
