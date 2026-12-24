@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from freezegun import freeze_time
 
 from src.api.main import app, get_db
 from src.data.database import create_tables, get_connection
@@ -122,6 +123,97 @@ class TestNullCoordinatesHandling:
             with TestClient(app) as c:
                 resp = c.get("/stations")
                 assert resp.status_code == 200
+        finally:
+            app.dependency_overrides.clear()
+
+
+class TestFiresNearbyEndpoint:
+    def test_returns_empty_list_with_no_hotspots(self, client: TestClient) -> None:
+        response = client.get("/fires/nearby?station_id=6524")
+        assert response.status_code == 200
+        assert response.json() == []
+
+    def test_returns_empty_for_unknown_station(self, client: TestClient) -> None:
+        response = client.get("/fires/nearby?station_id=9999")
+        assert response.status_code == 200
+        assert response.json() == []
+
+    @freeze_time("2026-12-11T12:00:00+00:00")
+    def test_returns_nearby_hotspots_sorted_by_distance(self, test_db: Path) -> None:
+        conn = sqlite3.connect(test_db)
+        conn.execute(
+            "INSERT INTO fire_hotspots "
+            "(latitude, longitude, acq_date, acq_time, satellite, confidence, frp, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (32.065, 34.780, "2026-12-10", "0100", "N20", "nominal", 1.5, "VIIRS_NOAA20_NRT"),
+        )
+        conn.execute(
+            "INSERT INTO fire_hotspots "
+            "(latitude, longitude, acq_date, acq_time, satellite, confidence, frp, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (32.070, 34.785, "2026-12-10", "0200", "N20", "high", 3.0, "VIIRS_NOAA20_NRT"),
+        )
+        conn.execute(
+            "INSERT INTO fire_hotspots "
+            "(latitude, longitude, acq_date, acq_time, satellite, confidence, frp, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (40.000, 30.000, "2026-12-10", "0300", "N20", "nominal", 0.5, "VIIRS_NOAA20_NRT"),
+        )
+        conn.commit()
+        conn.close()
+
+        def override_get_db() -> Generator[sqlite3.Connection, None, None]:
+            c = get_connection(test_db)
+            try:
+                yield c
+            finally:
+                c.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        try:
+            with TestClient(app) as c:
+                resp = c.get("/fires/nearby?station_id=6524&radius_km=50&days=7")
+                assert resp.status_code == 200
+                fires = resp.json()
+                assert len(fires) == 2
+                assert fires[0]["distance_km"] <= fires[1]["distance_km"]
+                assert fires[0]["confidence"] in ("nominal", "high")
+        finally:
+            app.dependency_overrides.clear()
+
+    @freeze_time("2026-12-11T01:30:00+00:00")
+    def test_cutoff_includes_acq_time(self, test_db: Path) -> None:
+        conn = sqlite3.connect(test_db)
+        conn.execute(
+            "INSERT INTO fire_hotspots "
+            "(latitude, longitude, acq_date, acq_time, satellite, confidence, frp, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (32.065, 34.780, "2026-12-10", "0200", "N20", "nominal", 1.5, "VIIRS_NOAA20_NRT"),
+        )
+        conn.execute(
+            "INSERT INTO fire_hotspots "
+            "(latitude, longitude, acq_date, acq_time, satellite, confidence, frp, source) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (32.070, 34.785, "2026-12-10", "0100", "N21", "nominal", 2.0, "VIIRS_NOAA21_NRT"),
+        )
+        conn.commit()
+        conn.close()
+
+        def override_get_db() -> Generator[sqlite3.Connection, None, None]:
+            c = get_connection(test_db)
+            try:
+                yield c
+            finally:
+                c.close()
+
+        app.dependency_overrides[get_db] = override_get_db
+        try:
+            with TestClient(app) as c:
+                resp = c.get("/fires/nearby?station_id=6524&radius_km=50&days=1")
+                assert resp.status_code == 200
+                fires = resp.json()
+                assert len(fires) == 1
+                assert fires[0]["acq_time"] == "0200"
         finally:
             app.dependency_overrides.clear()
 
