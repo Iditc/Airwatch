@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-from src.data.loader import WHO_THRESHOLDS, load_raw_data, short_name
+from src.data.loader import WHO_THRESHOLDS, load_raw_data, min_periods_for, short_name
 
 FIGURES_DIR = Path(__file__).parent.parent / "results" / "figures"
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -28,7 +28,7 @@ def compute_rolling_exceedances(measurements: pd.DataFrame, stations: pd.DataFra
         for station, group in subset.groupby("short"):
             group = group.sort_values("timestamp").set_index("timestamp")
             rolling_avg = (
-                group["value"].rolling(f"{window}h", min_periods=max(1, window // 2)).mean()
+                group["value"].rolling(f"{window}h", min_periods=min_periods_for(window)).mean()
             )
             exceeded = rolling_avg[rolling_avg > threshold]
 

@@ -6,7 +6,7 @@ from typing import cast
 import matplotlib.pyplot as plt
 import pandas as pd
 
-from src.data.loader import WHO_THRESHOLDS, load_raw_data, short_name
+from src.data.loader import WHO_THRESHOLDS, load_raw_data, min_periods_for, short_name
 
 FIGURES_DIR = Path(__file__).parent.parent / "results" / "figures"
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -25,7 +25,7 @@ THRESHOLDS = {
     "no2": {
         "unit": "ppm",
         "label_primary": "Israel 1h (0.106 ppm)",
-        "label_secondary": "WHO annual (0.013 ppm)",
+        "label_secondary": "WHO 24h avg (0.013 ppm)",
         "primary": 0.106,
         "secondary": 0.013,
     },
@@ -58,11 +58,13 @@ def _rolling_stats(group: pd.DataFrame, window: int, threshold: float) -> tuple[
 
     Returns (n_windows, exceed_count, mean_coverage) where mean_coverage
     is the average fraction of expected hourly readings present per window.
+    Windows below the minimum coverage threshold are excluded.
     """
     sorted_g = group.sort_values("timestamp").set_index("timestamp")
     window_td = f"{window}h"
-    rolling_avg = sorted_g["value"].rolling(window_td, min_periods=1).mean()
-    rolling_count = sorted_g["value"].rolling(window_td, min_periods=1).count()
+    min_p = min_periods_for(window)
+    rolling_avg = sorted_g["value"].rolling(window_td, min_periods=min_p).mean()
+    rolling_count = sorted_g["value"].rolling(window_td, min_periods=min_p).count()
     n_windows = int(rolling_avg.notna().sum())
     exceed = int((rolling_avg > threshold).sum())
     coverage = float(rolling_count.mean() / window) if n_windows > 0 else 0.0
