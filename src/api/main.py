@@ -292,10 +292,14 @@ def get_fires_nearby(
     if not station or station["latitude"] is None or station["longitude"] is None:
         return []
 
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+    cutoff_dt = datetime.now(timezone.utc) - timedelta(days=days)
+    cutoff_date = cutoff_dt.strftime("%Y-%m-%d")
+    cutoff_time = cutoff_dt.strftime("%H%M")
     rows = conn.execute(
-        "SELECT * FROM fire_hotspots WHERE acq_date >= ? ORDER BY acq_date DESC",
-        (cutoff,),
+        "SELECT * FROM fire_hotspots "
+        "WHERE acq_date > ? OR (acq_date = ? AND acq_time >= ?) "
+        "ORDER BY acq_date DESC, acq_time DESC",
+        (cutoff_date, cutoff_date, cutoff_time),
     ).fetchall()
 
     nearby: list[tuple[float, FireHotspot]] = []
