@@ -113,9 +113,7 @@ def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
 
         stats_df = pd.DataFrame(stats).sort_values("mean", ascending=False)
         for _, row in stats_df.iterrows():
-            pct_sec = (
-                f"{row['pct_secondary']:5.1f}%" if row["pct_secondary"] is not None else "  N/A"
-            )
+            pct_sec = f"{row['pct_secondary']:5.1f}%" if pd.notna(row["pct_secondary"]) else "  N/A"
             print(
                 f"  {row['station']:25s} | "
                 f"mean={row['mean']:8.4f} | "
@@ -219,12 +217,18 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
         columns="pollutant",
         values="pct_exceed",
         aggfunc="first",
+        dropna=False,
     )
-    cov_pivot = exc_df.pivot_table(
-        index="station",
-        columns="pollutant",
-        values="coverage",
-        fill_value=0,
+    cov_pivot = (
+        exc_df.pivot_table(
+            index="station",
+            columns="pollutant",
+            values="coverage",
+            fill_value=0,
+            dropna=False,
+        )
+        .reindex_like(pivot)
+        .fillna(0)
     )
 
     masked = np.ma.masked_invalid(pivot.values)
