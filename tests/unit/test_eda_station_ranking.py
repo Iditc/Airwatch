@@ -1,6 +1,7 @@
 """Tests for station ranking: N/A display, heatmap alignment, coverage."""
 
-import numpy as np
+from unittest.mock import patch
+
 import pandas as pd
 import pytest
 
@@ -87,6 +88,7 @@ class TestPlotExceedanceHeatmap:
     def test_mixed_stations_na_cell_and_coverage(self, tmp_path: object) -> None:
         """Heatmap retains sparse station (N/A) and shows correct coverage for dense."""
         import matplotlib
+        import matplotlib.axes
 
         matplotlib.use("Agg")
 
@@ -94,51 +96,26 @@ class TestPlotExceedanceHeatmap:
             [_sparse_station("alpha"), _dense_station("beta")], ignore_index=True
         )
 
+        text_calls: list[tuple[object, ...]] = []
+        orig_text = matplotlib.axes.Axes.text
+
+        def capture_text(self: object, *args: object, **kwargs: object) -> object:
+            text_calls.append(args)
+            return orig_text(self, *args, **kwargs)  # type: ignore[arg-type]
+
         import scripts.eda_station_ranking as mod
 
         orig_dir = mod.FIGURES_DIR
         mod.FIGURES_DIR = tmp_path  # type: ignore[assignment]
         try:
-            plot_exceedance_heatmap(measurements, STATIONS)
+            with patch.object(matplotlib.axes.Axes, "text", capture_text):
+                plot_exceedance_heatmap(measurements, STATIONS)
         finally:
             mod.FIGURES_DIR = orig_dir
 
-        exc_df = pd.DataFrame(
-            [
-                {
-                    "station": "Alpha",
-                    "pollutant": "NO2",
-                    "pct_exceed": float("nan"),
-                    "coverage": 0.0,
-                },
-                {
-                    "station": "Beta",
-                    "pollutant": "NO2",
-                    "pct_exceed": 100.0,
-                    "coverage": round(3 / 24, 2),
-                },
-            ]
-        )
-        pivot = exc_df.pivot_table(
-            index="station",
-            columns="pollutant",
-            values="pct_exceed",
-            aggfunc="first",
-            dropna=False,
-        )
-        cov_pivot = (
-            exc_df.pivot_table(
-                index="station",
-                columns="pollutant",
-                values="coverage",
-                fill_value=0,
-                dropna=False,
-            )
-            .reindex_like(pivot)
-            .fillna(0)
-        )
-
-        assert "Alpha" in pivot.index, "Sparse station must not be dropped from pivot"
-        assert np.isnan(pivot.loc["Alpha", "NO2"]), "Sparse station should have NaN"
-        assert cov_pivot.loc["Beta", "NO2"] > 0, "Dense station should have non-zero coverage"
-        assert cov_pivot.loc["Alpha", "NO2"] == 0.0, "Sparse station should have 0 coverage"
+        drawn_texts = [str(a[2]) for a in text_calls if len(a) >= 3]
+        assert "N/A" in drawn_texts, "Sparse station should draw N/A on heatmap"
+        pct_texts = [t for t in drawn_texts if t.endswith("%")]
+        assert len(pct_texts) > 0, "Dense station should draw a percentage"
+        cov_texts = [t for t in drawn_texts if t.startswith("cov ")]
+        assert len(cov_texts) > 0, "Dense station should draw a coverage annotation"

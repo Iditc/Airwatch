@@ -206,7 +206,7 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
             {
                 "station": name,
                 "pollutant": pollutant.upper(),
-                "pct_exceed": round(pct, 1) if n_windows > 0 else float("nan"),
+                "pct_exceed": round(pct, 1),
                 "coverage": round(coverage, 2),
             }
         )
@@ -233,7 +233,7 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
 
     masked = np.ma.masked_invalid(pivot.values)
     fig, ax = plt.subplots(figsize=(10, 6))
-    sns_cmap = plt.cm.YlOrRd
+    sns_cmap = plt.cm.YlOrRd.copy()
     sns_cmap.set_bad(color="#e0e0e0")
     im = ax.imshow(masked, cmap=sns_cmap, aspect="auto", vmin=0)
 
