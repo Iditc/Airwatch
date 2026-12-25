@@ -84,7 +84,7 @@ CREATE TABLE IF NOT EXISTS fire_hotspots (
     frp        REAL,
     bright_ti4 REAL,
     daynight   TEXT,
-    source     TEXT    NOT NULL DEFAULT 'VIIRS_SNPP_NRT',
+    source     TEXT    NOT NULL DEFAULT 'VIIRS_NOAA20_NRT',
     UNIQUE(latitude, longitude, acq_date, acq_time, satellite)
 );
 

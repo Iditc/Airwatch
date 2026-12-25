@@ -14,7 +14,7 @@ from src.data.database import (
     create_tables,
     get_connection,
 )
-from src.data.loader import ISRAEL_THRESHOLDS, WHO_THRESHOLDS
+from src.data.loader import ISRAEL_THRESHOLDS, WHO_THRESHOLDS, min_periods_for
 
 RAW_DIR = Path(__file__).parent.parent / "data" / "raw"
 PROCESSED_DIR = Path(__file__).parent.parent / "data" / "processed"
@@ -183,7 +183,7 @@ def compute_exceedances_who(conn: sqlite3.Connection) -> None:
                 df["value"]
                 .rolling(
                     f"{window_hours}h",
-                    min_periods=max(1, window_hours // 2),
+                    min_periods=min_periods_for(window_hours),
                 )
                 .mean()
             )
