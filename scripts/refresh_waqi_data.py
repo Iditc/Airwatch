@@ -1,4 +1,4 @@
-"""Fetch current WAQI readings, convert AQI→ppm, append to live measurements file."""
+"""Fetch current WAQI readings, convert AQI→ppm, store in SQLite."""
 
 import os
 import sys
@@ -6,13 +6,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
-import pandas as pd
 from dotenv import load_dotenv
+
+sys.path.insert(0, str(Path(__file__).parent.parent))
 
 load_dotenv()
 
-DATA_DIR = Path(__file__).parent.parent / "data" / "processed"
-LIVE_FILE = DATA_DIR / "measurements_live.parquet"
+from src.data.database import create_tables, get_connection  # noqa: E402
 
 WAQI_BASE = "https://api.waqi.info"
 
@@ -95,12 +95,18 @@ def fetch_station(token: str, waqi_id: str) -> list[dict]:
             response=exc.response,
         ) from None
     body = resp.json()
+    if not isinstance(body, dict):
+        print(f"  WAQI unexpected response for {waqi_id}")
+        return []
 
     if body.get("status") != "ok":
         print(f"  WAQI error for {waqi_id}: {body.get('data')}")
         return []
 
-    feed = body["data"]
+    feed = body.get("data")
+    if not isinstance(feed, dict):
+        print(f"  WAQI missing feed data for {waqi_id}")
+        return []
     iaqi = feed.get("iaqi", {})
     time_info = feed.get("time", {})
     ts_str = time_info.get("iso", "")
@@ -117,7 +123,10 @@ def fetch_station(token: str, waqi_id: str) -> list[dict]:
     for pollutant in ["no2", "o3", "so2", "co"]:
         if pollutant not in iaqi:
             continue
-        aqi_val = iaqi[pollutant].get("v")
+        pollutant_data = iaqi[pollutant]
+        if not isinstance(pollutant_data, dict):
+            continue
+        aqi_val = pollutant_data.get("v")
         if aqi_val is None:
             continue
 
@@ -132,7 +141,6 @@ def fetch_station(token: str, waqi_id: str) -> list[dict]:
                 "pollutant": pollutant,
                 "value": ppm,
                 "unit": "ppm",
-                "is_gap": False,
             }
         )
         print(f"  {station_name} | {pollutant}: AQI {aqi_val} -> {ppm:.6f} ppm")
@@ -141,6 +149,9 @@ def fetch_station(token: str, waqi_id: str) -> list[dict]:
 
 
 def main() -> None:
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
+
     token = os.getenv("WAQI_API_TOKEN")
     if not token:
         print("Error: WAQI_API_TOKEN not set in .env")
@@ -158,26 +169,58 @@ def main() -> None:
 
     if not all_rows:
         print("No data fetched.")
-        return
+        sys.exit(1)
 
-    new_df = pd.DataFrame(all_rows)
-    new_df["timestamp"] = pd.to_datetime(new_df["timestamp"], utc=True)
+    conn = get_connection()
+    try:
+        create_tables(conn)
 
-    if LIVE_FILE.exists():
-        existing = pd.read_parquet(LIVE_FILE)
-        combined = pd.concat([existing, new_df], ignore_index=True)
-        combined = combined.drop_duplicates(
-            subset=["timestamp", "station_id", "pollutant"], keep="last"
+        expected_ids = set(WAQI_TO_STATION.values())
+        placeholders = ",".join("?" * len(expected_ids))
+        found = {
+            r[0]
+            for r in conn.execute(
+                f"SELECT station_id FROM stations WHERE station_id IN ({placeholders})",
+                list(expected_ids),
+            ).fetchall()
+        }
+        missing = expected_ids - found
+        if missing:
+            print(f"Error: stations {sorted(missing)} not in database.")
+            print("Run migrate_to_sqlite.py first.")
+            sys.exit(1)
+
+        db_rows = []
+        for row in all_rows:
+            ts = row["timestamp"]
+            if ts.tzinfo is None:
+                ts = ts.replace(tzinfo=timezone.utc)
+            db_rows.append(
+                (
+                    ts.astimezone(timezone.utc).isoformat(),
+                    row["station_id"],
+                    row["pollutant"],
+                    round(row["value"], 6),
+                    row["unit"],
+                    "waqi",
+                )
+            )
+
+        before = conn.execute("SELECT COUNT(*) FROM measurements").fetchone()[0]
+        conn.executemany(
+            "INSERT OR IGNORE INTO measurements "
+            "(timestamp, station_id, pollutant, value, unit, source) "
+            "VALUES (?, ?, ?, ?, ?, ?)",
+            db_rows,
         )
-    else:
-        combined = new_df
+        conn.commit()
+        after = conn.execute("SELECT COUNT(*) FROM measurements").fetchone()[0]
+        new_count = after - before
 
-    combined = combined.sort_values("timestamp").reset_index(drop=True)
-    combined.to_parquet(LIVE_FILE, index=False)
-
-    print(f"\nSaved {len(combined)} total rows to {LIVE_FILE.name}")
-    print(f"  New readings: {len(new_df)}")
-    print(f"  Stations: {sorted(new_df['station_id'].unique())}")
+        print(f"\nInserted {new_count} new readings ({len(db_rows) - new_count} duplicates)")
+        print(f"  Stations: {sorted(set(r['station_id'] for r in all_rows))}")
+    finally:
+        conn.close()
 
 
 if __name__ == "__main__":
