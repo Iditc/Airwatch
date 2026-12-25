@@ -158,7 +158,7 @@ def main() -> None:
 
     if not all_rows:
         print("No data fetched.")
-        return
+        sys.exit(1)
 
     new_df = pd.DataFrame(all_rows)
     new_df["timestamp"] = pd.to_datetime(new_df["timestamp"], utc=True)
