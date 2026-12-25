@@ -8,6 +8,7 @@ from src.data.loader import (
     ISRAEL_THRESHOLDS,
     PROCESSED_DIR,
     WHO_THRESHOLDS,
+    min_periods_for,
 )
 
 ROLLING_WINDOWS = [3, 6, 12, 24]
@@ -99,12 +100,14 @@ def add_rolling_features(df: pd.DataFrame) -> pd.DataFrame:
 
     for (_station_id, _pollutant), group in df.groupby(["station_id", "pollutant"]):
         group = group.sort_values("timestamp").copy()
+        group = group.set_index("timestamp")
 
         for window in ROLLING_WINDOWS:
             col_mean = f"rolling_mean_{window}h"
             col_std = f"rolling_std_{window}h"
-            group[col_mean] = group["value"].rolling(window, min_periods=1).mean()
-            group[col_std] = group["value"].rolling(window, min_periods=1).std()
+            min_p = min_periods_for(window)
+            group[col_mean] = group["value"].rolling(f"{window}h", min_periods=min_p).mean()
+            group[col_std] = group["value"].rolling(f"{window}h", min_periods=min_p).std()
 
         group["rate_of_change"] = group["value"].diff()
 
@@ -115,7 +118,7 @@ def add_rolling_features(df: pd.DataFrame) -> pd.DataFrame:
         for col in rolling_cols:
             group.loc[gap_mask, col] = float("nan")
 
-        results.append(group)
+        results.append(group.reset_index())
 
     return pd.concat(results, ignore_index=True)
 
@@ -134,8 +137,13 @@ def add_anomaly_labels(df: pd.DataFrame) -> pd.DataFrame:
         group = group.sort_values("timestamp")
         who = WHO_THRESHOLDS[pollutant]
         window = who["window_hours"]
-        rolling_avg = group["value"].rolling(window, min_periods=max(1, window // 2)).mean()
-        df.loc[rolling_avg.index[rolling_avg > who["value"]], "label_who"] = 1
+        rolling_avg = (
+            group.set_index("timestamp")["value"]
+            .rolling(f"{window}h", min_periods=min_periods_for(window))
+            .mean()
+        )
+        exceed_mask = rolling_avg > who["value"]
+        df.loc[group.index[exceed_mask.values], "label_who"] = 1
 
     df["label_zscore"] = 0
     for (_station_id, _pollutant), group in df.groupby(["station_id", "pollutant"]):

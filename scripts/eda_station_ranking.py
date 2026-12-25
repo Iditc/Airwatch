@@ -4,9 +4,10 @@ from pathlib import Path
 from typing import cast
 
 import matplotlib.pyplot as plt
+import numpy as np
 import pandas as pd
 
-from src.data.loader import WHO_THRESHOLDS, load_raw_data, short_name
+from src.data.loader import WHO_THRESHOLDS, load_raw_data, min_periods_for, short_name
 
 FIGURES_DIR = Path(__file__).parent.parent / "results" / "figures"
 FIGURES_DIR.mkdir(parents=True, exist_ok=True)
@@ -25,7 +26,7 @@ THRESHOLDS = {
     "no2": {
         "unit": "ppm",
         "label_primary": "Israel 1h (0.106 ppm)",
-        "label_secondary": "WHO annual (0.013 ppm)",
+        "label_secondary": "WHO 24h avg (0.013 ppm)",
         "primary": 0.106,
         "secondary": 0.013,
     },
@@ -58,11 +59,13 @@ def _rolling_stats(group: pd.DataFrame, window: int, threshold: float) -> tuple[
 
     Returns (n_windows, exceed_count, mean_coverage) where mean_coverage
     is the average fraction of expected hourly readings present per window.
+    Windows below the minimum coverage threshold are excluded.
     """
     sorted_g = group.sort_values("timestamp").set_index("timestamp")
     window_td = f"{window}h"
-    rolling_avg = sorted_g["value"].rolling(window_td, min_periods=1).mean()
-    rolling_count = sorted_g["value"].rolling(window_td, min_periods=1).count()
+    min_p = min_periods_for(window)
+    rolling_avg = sorted_g["value"].rolling(window_td, min_periods=min_p).mean()
+    rolling_count = sorted_g["value"].rolling(window_td, min_periods=min_p).count()
     n_windows = int(rolling_avg.notna().sum())
     exceed = int((rolling_avg > threshold).sum())
     coverage = float(rolling_count.mean() / window) if n_windows > 0 else 0.0
@@ -102,7 +105,7 @@ def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
                     "exceed_primary": exceed_primary,
                     "pct_primary": 100 * exceed_primary / n,
                     "exceed_secondary": exceed_secondary,
-                    "pct_secondary": 100 * exceed_secondary / n_windows if n_windows > 0 else 0.0,
+                    "pct_secondary": 100 * exceed_secondary / n_windows if n_windows > 0 else None,
                     "coverage": coverage,
                     "count": n,
                 }
@@ -110,13 +113,14 @@ def print_ranking(measurements: pd.DataFrame, stations: pd.DataFrame) -> None:
 
         stats_df = pd.DataFrame(stats).sort_values("mean", ascending=False)
         for _, row in stats_df.iterrows():
+            pct_sec = f"{row['pct_secondary']:5.1f}%" if pd.notna(row["pct_secondary"]) else "  N/A"
             print(
                 f"  {row['station']:25s} | "
                 f"mean={row['mean']:8.4f} | "
                 f"p95={row['p95']:8.4f} | "
                 f"max={row['max']:8.4f} | "
                 f">{thresh['primary']:g}: {row['pct_primary']:5.1f}% | "
-                f">{thresh['secondary']:g}: {row['pct_secondary']:5.1f}% | "
+                f">{thresh['secondary']:g}: {pct_sec} | "
                 f"cov={row['coverage']:4.0%}"
             )
 
@@ -197,7 +201,7 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
         thresh_val = cast("float", THRESHOLDS[pollutant]["secondary"])
         window = SECONDARY_WINDOW_HOURS[pollutant]
         n_windows, exceed, coverage = _rolling_stats(group, window, thresh_val)
-        pct = 100 * exceed / n_windows if n_windows > 0 else 0.0
+        pct = 100 * exceed / n_windows if n_windows > 0 else float("nan")
         rows.append(
             {
                 "station": name,
@@ -212,18 +216,26 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
         index="station",
         columns="pollutant",
         values="pct_exceed",
-        fill_value=0,
+        aggfunc="first",
+        dropna=False,
     )
-    cov_pivot = exc_df.pivot_table(
-        index="station",
-        columns="pollutant",
-        values="coverage",
-        fill_value=0,
+    cov_pivot = (
+        exc_df.pivot_table(
+            index="station",
+            columns="pollutant",
+            values="coverage",
+            fill_value=0,
+            dropna=False,
+        )
+        .reindex_like(pivot)
+        .fillna(0)
     )
 
+    masked = np.ma.masked_invalid(pivot.values)
     fig, ax = plt.subplots(figsize=(10, 6))
-    sns_cmap = plt.cm.YlOrRd
-    im = ax.imshow(pivot.values, cmap=sns_cmap, aspect="auto", vmin=0)
+    sns_cmap = plt.cm.YlOrRd.copy()
+    sns_cmap.set_bad(color="#e0e0e0")
+    im = ax.imshow(masked, cmap=sns_cmap, aspect="auto", vmin=0)
 
     ax.set_xticks(range(len(pivot.columns)))
     ax.set_xticklabels(pivot.columns, fontsize=11)
@@ -234,6 +246,18 @@ def plot_exceedance_heatmap(measurements: pd.DataFrame, stations: pd.DataFrame) 
         for j in range(len(pivot.columns)):
             val = pivot.values[i, j]
             cov = cov_pivot.values[i, j]
+            if np.isnan(val):
+                ax.text(
+                    j,
+                    i,
+                    "N/A",
+                    ha="center",
+                    va="center",
+                    fontsize=11,
+                    fontweight="bold",
+                    color="#888",
+                )
+                continue
             color = "white" if val > 40 else "black"
             ax.text(
                 j,

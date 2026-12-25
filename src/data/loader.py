@@ -1,5 +1,6 @@
 """Shared data loading utilities and threshold constants."""
 
+import math
 from pathlib import Path
 from typing import TypedDict
 
@@ -49,7 +50,7 @@ WHO_THRESHOLDS: dict[str, WHOThreshold] = {
     "no2": {
         "value": 0.013,
         "window_hours": 24,
-        "label": "WHO annual (0.013 ppm, 24h avg)",
+        "label": "WHO 24h avg (0.013 ppm)",
     },
     "o3": {
         "value": 0.051,
@@ -62,3 +63,10 @@ WHO_THRESHOLDS: dict[str, WHOThreshold] = {
         "label": "WHO 24h (0.015 ppm)",
     },
 }
+
+MIN_COVERAGE = 0.12
+
+
+def min_periods_for(window_hours: int) -> int:
+    """Minimum readings required per window (12% coverage, at least 1)."""
+    return max(1, math.ceil(window_hours * MIN_COVERAGE))

@@ -9,7 +9,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from src.data.database import get_connection
-from src.data.loader import ISRAEL_THRESHOLDS, WHO_THRESHOLDS
+from src.data.loader import ISRAEL_THRESHOLDS, WHO_THRESHOLDS, min_periods_for
 
 DATA_DIR = Path(__file__).parent.parent.parent / "data"
 EVENTS_DIR = DATA_DIR / "events"
@@ -178,7 +178,7 @@ def render_timeseries(
         )
         rolling_avg = (
             data.set_index("timestamp")["value"]
-            .rolling(f"{window}h", min_periods=max(1, window // 2))
+            .rolling(f"{window}h", min_periods=min_periods_for(window))
             .mean()
             .values
         )
