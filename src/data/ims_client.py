@@ -1,6 +1,7 @@
 """IMS Envista API client — fetch meteorological data from Israeli weather stations."""
 
 import logging
+import math
 import os
 from datetime import datetime
 from pathlib import Path
@@ -54,6 +55,8 @@ def _extract_reading(
         if not ch.valid or ch.status != 1:
             continue
         if ch.value is None:
+            continue
+        if not math.isfinite(ch.value):
             continue
         values[ch.name] = ch.value
 

@@ -20,13 +20,13 @@ RAW_DIR = Path(__file__).parent.parent / "data" / "raw"
 PROCESSED_DIR = Path(__file__).parent.parent / "data" / "processed"
 
 ENVISTA_MAP: dict[str, str] = {
-    "4938": "189",
-    "5923": "86",
-    "6524": "82",
-    "6635": "36",
-    "11049": "59",
-    "11056": "88",
-    "6421": "184",
+    "4938": "43",  # Haifa Atzmaout   → HAIFA TECHNION    (5.1 km)
+    "5923": "43",  # Neve Shaanan     → HAIFA TECHNION    (1.5 km)
+    "6524": "178",  # Tel Aviv Central → TEL AVIV COAST    (1.8 km)
+    "6635": "23",  # Jerusalem        → JERUSALEM CENTRE  (0.3 km)
+    "11049": "178",  # Tel Aviv Antokol → TEL AVIV COAST    (3.7 km)
+    "11056": "78",  # Haifa B.Eliezer  → AFEQ              (3.9 km)
+    "6421": "65",  # Neot HaKikar     → SEDOM             (9.4 km)
 }
 
 # Correct coordinates from Envista API (MoEP).

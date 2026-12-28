@@ -78,6 +78,18 @@ class TestExtractReading:
         assert r is not None
         assert r.wind_direction == "180"
 
+    def test_nan_value_skipped(self) -> None:
+        obs = _obs([_ch("TD", 22.5), _ch("WD", float("nan")), _ch("WS", float("inf"))])
+        r = _extract_reading("6524", obs)
+        assert r is not None
+        assert r.temperature_c == 22.5
+        assert r.wind_direction is None
+        assert r.wind_speed_kmh is None
+
+    def test_nan_temperature_returns_none(self) -> None:
+        obs = _obs([_ch("TD", float("nan")), _ch("RH", 65.0)])
+        assert _extract_reading("6524", obs) is None
+
 
 class TestAQToIMSMapping:
     """The station mapping must cover all expected stations."""

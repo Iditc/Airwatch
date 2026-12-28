@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+import httpx
 from fastapi import Depends, FastAPI, Query
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -366,8 +367,11 @@ def get_weather_current(
 ) -> WeatherReading | None:
     if station_id not in AQ_TO_IMS:
         return None
-    with IMSClient() as ims:
-        return ims.get_current_weather(station_id)
+    try:
+        with IMSClient() as ims:
+            return ims.get_current_weather(station_id)
+    except (ValueError, httpx.HTTPError):
+        return None
 
 
 @app.get("/weather/history", response_model=list[WeatherReading])
@@ -383,5 +387,9 @@ def get_weather_history(
         dt_to = datetime.strptime(date_to, "%Y-%m-%d")
     except ValueError:
         return []
-    with IMSClient() as ims:
-        return ims.get_weather_history(station_id, dt_from, dt_to)
+    dt_to_exclusive = dt_to + timedelta(days=1)
+    try:
+        with IMSClient() as ims:
+            return ims.get_weather_history(station_id, dt_from, dt_to_exclusive)
+    except (ValueError, httpx.HTTPError):
+        return []
