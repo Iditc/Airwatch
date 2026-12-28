@@ -1,0 +1,240 @@
+"""Tests for IMS Envista client: parsing, channel extraction, error handling."""
+
+from datetime import datetime
+from typing import Any
+from unittest.mock import patch
+
+import httpx
+import pytest
+
+from src.data.ims_client import AQ_TO_IMS, IMSClient, _extract_reading
+from src.schemas.weather import IMSChannelReading, IMSObservation
+
+
+def _obs(channels: list[dict[str, Any]], dt: str = "2026-12-28T12:00:00+02:00") -> IMSObservation:
+    ch_models = [IMSChannelReading(**c) for c in channels]
+    return IMSObservation(datetime=datetime.fromisoformat(dt), channels=ch_models)
+
+
+def _ch(name: str, value: float | None, status: int = 1, valid: bool = True) -> dict[str, Any]:
+    return {"id": 1, "name": name, "value": value, "status": status, "valid": valid}
+
+
+class TestExtractReading:
+    """Unit tests for the _extract_reading helper."""
+
+    def test_full_observation(self) -> None:
+        obs = _obs(
+            [
+                _ch("TD", 22.5),
+                _ch("RH", 65.0),
+                _ch("WS", 3.5),
+                _ch("WD", 270.0),
+                _ch("Rain", 0.0),
+            ]
+        )
+        r = _extract_reading("6524", obs)
+        assert r is not None
+        assert r.station_id == "6524"
+        assert r.temperature_c == 22.5
+        assert r.humidity_pct == 65.0
+        assert r.wind_speed_kmh == 12.6  # 3.5 * 3.6
+        assert r.wind_direction == "270"
+        assert r.rain_mm == 0.0
+
+    def test_missing_td_returns_none(self) -> None:
+        obs = _obs([_ch("RH", 65.0), _ch("WS", 3.5)])
+        assert _extract_reading("6524", obs) is None
+
+    def test_invalid_channel_skipped(self) -> None:
+        obs = _obs(
+            [
+                _ch("TD", 22.5),
+                _ch("WS", 3.5, status=2),
+                _ch("RH", 65.0, valid=False),
+            ]
+        )
+        r = _extract_reading("6524", obs)
+        assert r is not None
+        assert r.temperature_c == 22.5
+        assert r.wind_speed_kmh is None
+        assert r.humidity_pct is None
+
+    def test_none_value_skipped(self) -> None:
+        obs = _obs([_ch("TD", 22.5), _ch("WS", None)])
+        r = _extract_reading("6524", obs)
+        assert r is not None
+        assert r.wind_speed_kmh is None
+
+    def test_non_weather_channels_ignored(self) -> None:
+        obs = _obs([_ch("TD", 22.5), _ch("Grad", 510.0), _ch("STDwd", 13.4)])
+        r = _extract_reading("6524", obs)
+        assert r is not None
+        assert r.temperature_c == 22.5
+
+    def test_wind_direction_integer_string(self) -> None:
+        obs = _obs([_ch("TD", 22.5), _ch("WD", 180.7)])
+        r = _extract_reading("6524", obs)
+        assert r is not None
+        assert r.wind_direction == "180"
+
+
+class TestAQToIMSMapping:
+    """The station mapping must cover all expected stations."""
+
+    def test_all_aq_stations_mapped(self) -> None:
+        expected = {"4938", "5923", "6524", "6635", "11049", "11056", "6421"}
+        assert set(AQ_TO_IMS.keys()) == expected
+
+    def test_ims_ids_are_positive(self) -> None:
+        for ims_id in AQ_TO_IMS.values():
+            assert isinstance(ims_id, int)
+            assert ims_id > 0
+
+
+class TestIMSClientParsing:
+    """Test that the client parses mocked API responses correctly."""
+
+    @pytest.fixture()
+    def client(self) -> IMSClient:
+        with patch("src.data.ims_client._get_token", return_value="test-token"):
+            return IMSClient()
+
+    def _mock_response(self, body: Any, status: int = 200) -> httpx.Response:
+        return httpx.Response(
+            status,
+            json=body,
+            request=httpx.Request("GET", "https://api.ims.gov.il/v1/envista/test"),
+        )
+
+    def test_get_stations_parses_list(self, client: IMSClient) -> None:
+        body = [
+            {
+                "stationId": 23,
+                "name": "JERUSALEM CENTRE",
+                "shortName": "JER CNTR",
+                "location": {"latitude": 31.78, "longitude": 35.22},
+                "timebase": 10,
+                "active": True,
+                "monitors": [
+                    {"channelId": 7, "name": "TD", "active": True, "units": "degC"},
+                ],
+            }
+        ]
+        with patch.object(client, "_get", return_value=self._mock_response(body)):
+            stations = client.get_stations()
+        assert len(stations) == 1
+        assert stations[0].station_id == 23
+        assert stations[0].name == "JERUSALEM CENTRE"
+        assert stations[0].location.latitude == 31.78
+
+    def test_get_stations_skips_inactive(self, client: IMSClient) -> None:
+        body = [
+            {"stationId": 1, "name": "ACTIVE", "active": True, "monitors": []},
+            {"stationId": 2, "name": "DEAD", "active": False, "monitors": []},
+        ]
+        with patch.object(client, "_get", return_value=self._mock_response(body)):
+            stations = client.get_stations(active_only=True)
+        assert len(stations) == 1
+        assert stations[0].name == "ACTIVE"
+
+    def test_get_stations_non_list_returns_empty(self, client: IMSClient) -> None:
+        with patch.object(client, "_get", return_value=self._mock_response({"error": "bad"})):
+            stations = client.get_stations()
+        assert stations == []
+
+    def test_get_latest_parses_data(self, client: IMSClient) -> None:
+        body = {
+            "stationId": 23,
+            "data": [
+                {
+                    "datetime": "2026-12-28T12:00:00+02:00",
+                    "channels": [
+                        {"id": 7, "name": "TD", "value": 18.5, "status": 1, "valid": True},
+                    ],
+                }
+            ],
+        }
+        with patch.object(client, "_get", return_value=self._mock_response(body)):
+            result = client.get_latest(23)
+        assert result is not None
+        assert result.station_id == 23
+        assert len(result.data) == 1
+        assert result.data[0].channels[0].value == 18.5
+
+    def test_get_latest_204_returns_none(self, client: IMSClient) -> None:
+        resp = httpx.Response(
+            204,
+            request=httpx.Request("GET", "https://api.ims.gov.il/v1/envista/test"),
+        )
+        with patch.object(client, "_get", return_value=resp):
+            result = client.get_latest(999)
+        assert result is None
+
+    def test_get_current_weather_full_flow(self, client: IMSClient) -> None:
+        body = {
+            "stationId": 23,
+            "data": [
+                {
+                    "datetime": "2026-12-28T13:10:00+02:00",
+                    "channels": [
+                        {"id": 7, "name": "TD", "value": 17.8, "status": 1, "valid": True},
+                        {"id": 8, "name": "RH", "value": 66.0, "status": 1, "valid": True},
+                        {"id": 4, "name": "WS", "value": 7.7, "status": 1, "valid": True},
+                        {"id": 5, "name": "WD", "value": 248.0, "status": 1, "valid": True},
+                        {"id": 1, "name": "Rain", "value": 0.0, "status": 1, "valid": True},
+                    ],
+                }
+            ],
+        }
+        with patch.object(client, "_get", return_value=self._mock_response(body)):
+            reading = client.get_current_weather("6635")
+        assert reading is not None
+        assert reading.station_id == "6635"
+        assert reading.temperature_c == 17.8
+        assert reading.wind_speed_kmh == 27.7  # 7.7 * 3.6
+        assert reading.humidity_pct == 66.0
+
+    def test_get_current_weather_unknown_station(self, client: IMSClient) -> None:
+        assert client.get_current_weather("9999") is None
+
+
+class TestIMSClientErrorHandling:
+    """Error handling and token safety."""
+
+    @pytest.fixture()
+    def client(self) -> IMSClient:
+        with patch("src.data.ims_client._get_token", return_value="secret-token-123"):
+            return IMSClient()
+
+    def test_http_error_hides_token(self, client: IMSClient) -> None:
+        def error_handler(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(403, text="Forbidden")
+
+        client.client = httpx.Client(
+            transport=httpx.MockTransport(error_handler),
+            base_url="https://api.ims.gov.il/v1/envista",
+            headers={"Authorization": "ApiToken secret-token-123"},
+        )
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            client._get("/stations")
+        assert "secret-token-123" not in str(exc_info.value)
+
+    def test_missing_token_raises(self) -> None:
+        with (
+            patch.dict("os.environ", {"IMS_TOKEN": ""}, clear=False),
+            patch(
+                "src.data.ims_client._get_token",
+                side_effect=ValueError("IMS_TOKEN not set in .env"),
+            ),
+            pytest.raises(ValueError, match="IMS_TOKEN"),
+        ):
+            IMSClient()
+
+
+class TestLogSuppression:
+    def test_httpx_loggers_suppressed(self) -> None:
+        import logging
+
+        assert logging.getLogger("httpx").level >= logging.WARNING
+        assert logging.getLogger("httpcore").level >= logging.WARNING
