@@ -95,7 +95,11 @@ class IMSClient:
             resp = self.client.get(path, params=params)
             if resp.status_code != 429 or attempt == _MAX_RETRIES:
                 break
-            delay = min(float(resp.headers.get("Retry-After", "1")), 30.0)
+            raw_delay = resp.headers.get("Retry-After", "1")
+            try:
+                delay = max(0.0, min(float(raw_delay), 30.0))
+            except ValueError:
+                delay = 1.0
             time.sleep(delay)
         try:
             resp.raise_for_status()

@@ -538,6 +538,28 @@ class TestRetryOn429:
             client._get("/stations")
         assert exc_info.value.response.status_code == 429
 
+    def test_date_format_retry_after_uses_fallback(self, client: IMSClient) -> None:
+        responses = [
+            httpx.Response(
+                429,
+                headers={"Retry-After": "Thu, 01 Jan 2027 00:00:00 GMT"},
+                request=httpx.Request("GET", f"{_IMS_BASE}/stations"),
+            ),
+            httpx.Response(200, json=[], request=httpx.Request("GET", f"{_IMS_BASE}/stations")),
+        ]
+        call_count = 0
+
+        def mock_get(path: str, params: dict | None = None) -> httpx.Response:
+            nonlocal call_count
+            resp = responses[min(call_count, len(responses) - 1)]
+            call_count += 1
+            return resp
+
+        client.client.get = mock_get  # type: ignore[assignment]
+        result = client._get("/stations")
+        assert result.status_code == 200
+        assert call_count == 2
+
     def test_does_not_retry_403(self, client: IMSClient) -> None:
         call_count = 0
 
