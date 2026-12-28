@@ -266,14 +266,13 @@ class TestWeatherCurrentEndpoint:
         assert data["temperature_c"] == 18.0
         assert data["wind_speed_kmh"] == 10.8
 
-    def test_ims_token_missing_returns_null(self, client: TestClient) -> None:
+    def test_ims_token_missing_returns_502(self, client: TestClient) -> None:
         with patch("src.api.main.IMSClient") as mock_cls:
             mock_cls.return_value.__enter__.side_effect = ValueError("IMS_TOKEN not set")
             response = client.get("/weather/current?station_id=6524")
-        assert response.status_code == 200
-        assert response.json() is None
+        assert response.status_code == 502
 
-    def test_ims_http_error_returns_null(self, client: TestClient) -> None:
+    def test_ims_http_error_returns_502(self, client: TestClient) -> None:
         with patch("src.api.main.IMSClient") as mock_cls:
             mock_ims = mock_cls.return_value.__enter__.return_value
             mock_ims.get_current_weather.side_effect = httpx.HTTPStatusError(
@@ -282,8 +281,7 @@ class TestWeatherCurrentEndpoint:
                 response=httpx.Response(503),
             )
             response = client.get("/weather/current?station_id=6524")
-        assert response.status_code == 200
-        assert response.json() is None
+        assert response.status_code == 502
 
 
 class TestWeatherHistoryEndpoint:
@@ -332,7 +330,7 @@ class TestWeatherHistoryEndpoint:
         assert call_args[1] == datetime(2026, 12, 27)
         assert call_args[2] == datetime(2026, 12, 28)  # +1 day for exclusive end
 
-    def test_ims_error_returns_empty(self, client: TestClient) -> None:
+    def test_ims_error_returns_502(self, client: TestClient) -> None:
         with patch("src.api.main.IMSClient") as mock_cls:
             mock_ims = mock_cls.return_value.__enter__.return_value
             mock_ims.get_weather_history.side_effect = httpx.HTTPStatusError(
@@ -343,5 +341,4 @@ class TestWeatherHistoryEndpoint:
             response = client.get(
                 "/weather/history?station_id=6524&date_from=2026-12-27&date_to=2026-12-27"
             )
-        assert response.status_code == 200
-        assert response.json() == []
+        assert response.status_code == 502

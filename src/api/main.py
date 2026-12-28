@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from fastapi import Depends, FastAPI, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.data.database import get_connection
@@ -371,7 +371,7 @@ def get_weather_current(
         with IMSClient() as ims:
             return ims.get_current_weather(station_id)
     except (ValueError, httpx.HTTPError):
-        return None
+        raise HTTPException(status_code=502, detail="IMS weather service unavailable") from None
 
 
 @app.get("/weather/history", response_model=list[WeatherReading])
@@ -392,4 +392,4 @@ def get_weather_history(
         with IMSClient() as ims:
             return ims.get_weather_history(station_id, dt_from, dt_to_exclusive)
     except (ValueError, httpx.HTTPError):
-        return []
+        raise HTTPException(status_code=502, detail="IMS weather service unavailable") from None
