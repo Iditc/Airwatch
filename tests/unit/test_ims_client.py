@@ -15,6 +15,8 @@ from src.schemas.weather import (
     IMSStation,
 )
 
+_IMS_BASE = "https://api.ims.gov.il/v1/envista"
+
 
 def _obs(channels: list[dict[str, Any]], dt: str = "2026-12-28T12:00:00+02:00") -> IMSObservation:
     ch_models = [IMSChannelReading(**c) for c in channels]
@@ -412,6 +414,163 @@ class TestIMSClientContextManager:
         ):
             assert isinstance(client, IMSClient)
         assert client.client.is_closed
+
+
+class TestResilientChannelParsing:
+    """Malformed channels must not reject the entire observation."""
+
+    def test_bad_value_string_skipped_keeps_good_channels(self) -> None:
+        raw = {
+            "stationId": 23,
+            "data": [
+                {
+                    "datetime": "2026-12-28T12:00:00+02:00",
+                    "channels": [
+                        {"id": 7, "name": "TD", "value": 18.5, "status": 1, "valid": True},
+                        {"id": 8, "name": "RH", "value": "-", "status": 0, "valid": False},
+                    ],
+                },
+                {
+                    "datetime": "2026-12-28T12:10:00+02:00",
+                    "channels": [
+                        {"id": 7, "name": "TD", "value": 18.8, "status": 1, "valid": True},
+                        {"id": 8, "name": "RH", "value": "-", "status": 0, "valid": False},
+                    ],
+                },
+            ],
+        }
+        resp = IMSDataResponse.model_validate(raw)
+        assert len(resp.data) == 2
+        assert len(resp.data[0].channels) == 1
+        assert resp.data[0].channels[0].name == "TD"
+        assert resp.data[0].channels[0].value == 18.5
+        assert len(resp.data[1].channels) == 1
+        assert resp.data[1].channels[0].value == 18.8
+
+    def test_all_bad_channels_yields_empty_list(self) -> None:
+        obs = IMSObservation.model_validate(
+            {
+                "datetime": "2026-12-28T12:00:00+02:00",
+                "channels": [
+                    {"id": "not-an-int", "name": "TD", "value": 18.5},
+                    {"id": 8, "name": "RH", "value": "-"},
+                ],
+            }
+        )
+        assert obs.channels == []
+
+    def test_full_flow_bad_channel_retains_both_readings(self) -> None:
+        """Einat's exact scenario: two valid TD obs, one with bad RH."""
+        body = {
+            "stationId": 23,
+            "data": [
+                {
+                    "datetime": "2026-12-28T08:00:00+02:00",
+                    "channels": [
+                        {"id": 7, "name": "TD", "value": 10.2, "status": 1, "valid": True},
+                    ],
+                },
+                {
+                    "datetime": "2026-12-28T08:10:00+02:00",
+                    "channels": [
+                        {"id": 7, "name": "TD", "value": 10.5, "status": 1, "valid": True},
+                        {"id": 8, "name": "RH", "value": "-", "status": 0, "valid": False},
+                    ],
+                },
+            ],
+        }
+        with patch("src.data.ims_client._get_token", return_value="test-token"):
+            client = IMSClient()
+        mock_resp = httpx.Response(
+            200,
+            json=body,
+            request=httpx.Request("GET", f"{_IMS_BASE}/test"),
+        )
+        with patch.object(client, "_get", return_value=mock_resp):
+            readings = client.get_weather_history(
+                "6635", datetime(2026, 12, 28), datetime(2026, 12, 29)
+            )
+        assert len(readings) == 2
+        assert readings[0].temperature_c == 10.2
+        assert readings[1].temperature_c == 10.5
+
+
+class TestRetryOn429:
+    """429 responses must be retried, 401/403 must not."""
+
+    @pytest.fixture()
+    def client(self) -> IMSClient:
+        with patch("src.data.ims_client._get_token", return_value="test-token"):
+            return IMSClient()
+
+    def test_retries_429_then_succeeds(self, client: IMSClient) -> None:
+        responses = [
+            httpx.Response(
+                429,
+                headers={"Retry-After": "0"},
+                request=httpx.Request("GET", f"{_IMS_BASE}/stations"),
+            ),
+            httpx.Response(200, json=[], request=httpx.Request("GET", f"{_IMS_BASE}/stations")),
+        ]
+        call_count = 0
+
+        def mock_get(path: str, params: dict | None = None) -> httpx.Response:
+            nonlocal call_count
+            resp = responses[min(call_count, len(responses) - 1)]
+            call_count += 1
+            return resp
+
+        client.client.get = mock_get  # type: ignore[assignment]
+        result = client._get("/stations")
+        assert result.status_code == 200
+        assert call_count == 2
+
+    def test_gives_up_after_max_retries(self, client: IMSClient) -> None:
+        def always_429(path: str, params: dict | None = None) -> httpx.Response:
+            return httpx.Response(
+                429,
+                headers={"Retry-After": "0"},
+                request=httpx.Request("GET", f"{_IMS_BASE}/stations"),
+            )
+
+        client.client.get = always_429  # type: ignore[assignment]
+        with pytest.raises(httpx.HTTPStatusError) as exc_info:
+            client._get("/stations")
+        assert exc_info.value.response.status_code == 429
+
+    def test_does_not_retry_403(self, client: IMSClient) -> None:
+        call_count = 0
+
+        def forbidden(path: str, params: dict | None = None) -> httpx.Response:
+            nonlocal call_count
+            call_count += 1
+            return httpx.Response(
+                403,
+                text="Forbidden",
+                request=httpx.Request("GET", f"{_IMS_BASE}/stations"),
+            )
+
+        client.client.get = forbidden  # type: ignore[assignment]
+        with pytest.raises(httpx.HTTPStatusError):
+            client._get("/stations")
+        assert call_count == 1
+
+    def test_does_not_retry_401(self, client: IMSClient) -> None:
+        call_count = 0
+
+        def unauthorized(path: str, params: dict | None = None) -> httpx.Response:
+            nonlocal call_count
+            call_count += 1
+            return httpx.Response(
+                401,
+                text="Unauthorized",
+                request=httpx.Request("GET", f"{_IMS_BASE}/stations"),
+            )
+
+        client.client.get = unauthorized  # type: ignore[assignment]
+        with pytest.raises(httpx.HTTPStatusError):
+            client._get("/stations")
+        assert call_count == 1
 
 
 class TestLogSuppression:

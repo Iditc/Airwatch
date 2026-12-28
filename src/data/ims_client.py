@@ -3,6 +3,7 @@
 import logging
 import math
 import os
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -75,6 +76,9 @@ def _extract_reading(
     )
 
 
+_MAX_RETRIES = 3
+
+
 class IMSClient:
     """Client for the IMS Envista meteorological API."""
 
@@ -87,7 +91,12 @@ class IMSClient:
         )
 
     def _get(self, path: str, params: dict[str, str] | None = None) -> httpx.Response:
-        resp = self.client.get(path, params=params)
+        for attempt in range(_MAX_RETRIES + 1):
+            resp = self.client.get(path, params=params)
+            if resp.status_code != 429 or attempt == _MAX_RETRIES:
+                break
+            delay = min(float(resp.headers.get("Retry-After", "1")), 30.0)
+            time.sleep(delay)
         try:
             resp.raise_for_status()
         except httpx.HTTPStatusError as exc:

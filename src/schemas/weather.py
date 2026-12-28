@@ -1,8 +1,9 @@
 """Pydantic models for IMS Envista API responses."""
 
 from datetime import datetime
+from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class IMSChannel(BaseModel):
@@ -52,6 +53,19 @@ class IMSObservation(BaseModel):
 
     datetime: datetime
     channels: list[IMSChannelReading] = Field(default_factory=list)
+
+    @field_validator("channels", mode="before")
+    @classmethod
+    def _skip_bad_channels(cls, raw: Any) -> list[IMSChannelReading]:
+        if not isinstance(raw, list):
+            return []
+        good: list[IMSChannelReading] = []
+        for item in raw:
+            try:
+                good.append(IMSChannelReading.model_validate(item))
+            except (ValueError, TypeError):
+                continue
+        return good
 
 
 class IMSDataResponse(BaseModel):
