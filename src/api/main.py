@@ -7,11 +7,13 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, Query
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from src.data.database import get_connection
 from src.data.firms_client import haversine_km
+from src.data.ims_client import AQ_TO_IMS, IMSClient
 from src.data.loader import ISRAEL_THRESHOLDS, WHO_THRESHOLDS
 from src.schemas.anomaly import AnomalyEvent
 from src.schemas.api import (
@@ -23,6 +25,7 @@ from src.schemas.api import (
     HealthStatus,
     StationHealth,
     StationInfo,
+    WeatherReading,
 )
 
 EVENTS_DIR = Path(__file__).parent.parent.parent / "data" / "events"
@@ -356,3 +359,37 @@ async def get_anomalies() -> list[AnomalyEvent]:
 @app.get("/thresholds")
 async def get_thresholds() -> dict[str, Any]:
     return {"israel": ISRAEL_THRESHOLDS, "who": WHO_THRESHOLDS}
+
+
+@app.get("/weather/current", response_model=WeatherReading | None)
+def get_weather_current(
+    station_id: str = Query(..., description="Air-quality station ID"),
+) -> WeatherReading | None:
+    if station_id not in AQ_TO_IMS:
+        return None
+    try:
+        with IMSClient() as ims:
+            return ims.get_current_weather(station_id)
+    except (ValueError, httpx.HTTPError):
+        raise HTTPException(status_code=502, detail="IMS weather service unavailable") from None
+
+
+@app.get("/weather/history", response_model=list[WeatherReading])
+def get_weather_history(
+    station_id: str = Query(..., description="Air-quality station ID"),
+    date_from: str = Query(..., description="Start date YYYY-MM-DD"),
+    date_to: str = Query(..., description="End date YYYY-MM-DD"),
+) -> list[WeatherReading]:
+    if station_id not in AQ_TO_IMS:
+        return []
+    try:
+        dt_from = datetime.strptime(date_from, "%Y-%m-%d")
+        dt_to = datetime.strptime(date_to, "%Y-%m-%d")
+    except ValueError:
+        return []
+    dt_to_exclusive = dt_to + timedelta(days=1)
+    try:
+        with IMSClient() as ims:
+            return ims.get_weather_history(station_id, dt_from, dt_to_exclusive)
+    except (ValueError, httpx.HTTPError):
+        raise HTTPException(status_code=502, detail="IMS weather service unavailable") from None

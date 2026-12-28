@@ -2,14 +2,18 @@
 
 import sqlite3
 from collections.abc import Generator
+from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 from freezegun import freeze_time
 
 from src.api.main import app, get_db
 from src.data.database import create_tables, get_connection
+from src.schemas.api import WeatherReading
 
 
 @pytest.fixture()
@@ -232,3 +236,109 @@ class TestStationHealthEndpoint:
         data = response.json()
         assert data["station_id"] == "9999"
         assert data["total_readings"] == 0
+
+
+class TestWeatherCurrentEndpoint:
+    """Tests for GET /weather/current."""
+
+    def test_unknown_station_returns_null(self, client: TestClient) -> None:
+        response = client.get("/weather/current?station_id=9999")
+        assert response.status_code == 200
+        assert response.json() is None
+
+    def test_returns_reading_for_mapped_station(self, client: TestClient) -> None:
+        reading = WeatherReading(
+            station_id="6524",
+            timestamp=datetime(2026, 12, 28, 12, 0),
+            temperature_c=18.0,
+            humidity_pct=55.0,
+            wind_speed_kmh=10.8,
+            wind_direction="270",
+            rain_mm=0.0,
+        )
+        with patch("src.api.main.IMSClient") as mock_cls:
+            mock_ims = mock_cls.return_value.__enter__.return_value
+            mock_ims.get_current_weather.return_value = reading
+            response = client.get("/weather/current?station_id=6524")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["station_id"] == "6524"
+        assert data["temperature_c"] == 18.0
+        assert data["wind_speed_kmh"] == 10.8
+
+    def test_ims_token_missing_returns_502(self, client: TestClient) -> None:
+        with patch("src.api.main.IMSClient") as mock_cls:
+            mock_cls.return_value.__enter__.side_effect = ValueError("IMS_TOKEN not set")
+            response = client.get("/weather/current?station_id=6524")
+        assert response.status_code == 502
+
+    def test_ims_http_error_returns_502(self, client: TestClient) -> None:
+        with patch("src.api.main.IMSClient") as mock_cls:
+            mock_ims = mock_cls.return_value.__enter__.return_value
+            mock_ims.get_current_weather.side_effect = httpx.HTTPStatusError(
+                "503",
+                request=httpx.Request("GET", "https://api.ims.gov.il/v1/envista/test"),
+                response=httpx.Response(503),
+            )
+            response = client.get("/weather/current?station_id=6524")
+        assert response.status_code == 502
+
+
+class TestWeatherHistoryEndpoint:
+    """Tests for GET /weather/history."""
+
+    def test_unknown_station_returns_empty(self, client: TestClient) -> None:
+        response = client.get(
+            "/weather/history?station_id=9999&date_from=2026-12-27&date_to=2026-12-27"
+        )
+        assert response.status_code == 200
+        assert response.json() == []
+
+    def test_invalid_date_format_returns_empty(self, client: TestClient) -> None:
+        response = client.get(
+            "/weather/history?station_id=6524&date_from=not-a-date&date_to=2026-12-27"
+        )
+        assert response.status_code == 200
+        assert response.json() == []
+
+    def test_returns_readings_for_valid_request(self, client: TestClient) -> None:
+        readings = [
+            WeatherReading(
+                station_id="6524",
+                timestamp=datetime(2026, 12, 27, 8, 0),
+                temperature_c=12.0,
+            ),
+            WeatherReading(
+                station_id="6524",
+                timestamp=datetime(2026, 12, 27, 8, 10),
+                temperature_c=12.3,
+            ),
+        ]
+        with patch("src.api.main.IMSClient") as mock_cls:
+            mock_ims = mock_cls.return_value.__enter__.return_value
+            mock_ims.get_weather_history.return_value = readings
+            response = client.get(
+                "/weather/history?station_id=6524&date_from=2026-12-27&date_to=2026-12-27"
+            )
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data) == 2
+        assert data[0]["temperature_c"] == 12.0
+        mock_ims.get_weather_history.assert_called_once()
+        call_args = mock_ims.get_weather_history.call_args[0]
+        assert call_args[0] == "6524"
+        assert call_args[1] == datetime(2026, 12, 27)
+        assert call_args[2] == datetime(2026, 12, 28)  # +1 day for exclusive end
+
+    def test_ims_error_returns_502(self, client: TestClient) -> None:
+        with patch("src.api.main.IMSClient") as mock_cls:
+            mock_ims = mock_cls.return_value.__enter__.return_value
+            mock_ims.get_weather_history.side_effect = httpx.HTTPStatusError(
+                "500",
+                request=httpx.Request("GET", "https://api.ims.gov.il/v1/envista/test"),
+                response=httpx.Response(500),
+            )
+            response = client.get(
+                "/weather/history?station_id=6524&date_from=2026-12-27&date_to=2026-12-27"
+            )
+        assert response.status_code == 502

@@ -1,6 +1,7 @@
 """Fetch current WAQI readings, convert AQI→ppm, store in SQLite."""
 
 import logging
+import math
 import os
 import sys
 from datetime import datetime, timezone
@@ -139,6 +140,9 @@ def fetch_station(token: str, waqi_id: str) -> list[dict]:
             aqi_float = float(aqi_val)
         except (ValueError, TypeError):
             print(f"  {station_name} | {pollutant}: skipping non-numeric AQI value {aqi_val!r}")
+            continue
+        if not math.isfinite(aqi_float):
+            print(f"  {station_name} | {pollutant}: skipping non-finite AQI value {aqi_val!r}")
             continue
         ppm = aqi_to_ppm(pollutant, aqi_float)
         if ppm is None:
