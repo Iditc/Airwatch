@@ -1,7 +1,7 @@
 """WAQI (World Air Quality Index) client for real-time AQI and PM2.5 data."""
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 import httpx
@@ -46,21 +46,27 @@ class WAQIClient:
 
     def search_stations(self, keyword: str = "israel") -> list[StationInfo]:
         results = self._get(f"{BASE_URL}/search/", params={"keyword": keyword})
+        if not isinstance(results, list):
+            logger.warning("waqi_search_unexpected", keyword=keyword, type=type(results).__name__)
+            return []
         stations: list[StationInfo] = []
         for item in results:
-            station = item.get("station", {})
-            geo = station.get("geo", [0, 0])
-            uid = str(item.get("uid", ""))
-            stations.append(
-                StationInfo(
-                    station_id=uid,
-                    name=station.get("name", uid),
-                    city="Israel",
-                    latitude=float(geo[0]) if len(geo) >= 1 else 0.0,
-                    longitude=float(geo[1]) if len(geo) >= 2 else 0.0,
-                    pollutants=["pm25", "pm10", "no2", "o3", "so2", "co"],
+            try:
+                station = item.get("station", {})
+                geo = station.get("geo", [0, 0])
+                uid = str(item.get("uid", ""))
+                stations.append(
+                    StationInfo(
+                        station_id=uid,
+                        name=station.get("name", uid),
+                        city="Israel",
+                        latitude=float(geo[0]) if len(geo) >= 1 else 0.0,
+                        longitude=float(geo[1]) if len(geo) >= 2 else 0.0,
+                        pollutants=["pm25", "pm10", "no2", "o3", "so2", "co"],
+                    )
                 )
-            )
+            except (AttributeError, KeyError, ValueError, TypeError, IndexError):
+                logger.warning("waqi_search_bad_item", keyword=keyword)
         logger.info("waqi_search", keyword=keyword, stations=len(stations))
         return stations
 
@@ -78,24 +84,35 @@ class WAQIClient:
         try:
             ts = datetime.fromisoformat(ts_str)
         except (ValueError, TypeError):
-            ts = datetime.now(timezone.utc)
+            logger.warning("waqi_invalid_timestamp", station=station_id, raw=ts_str)
+            return []
 
         station_name = feed.get("city", {}).get("name", station_id)
         readings: list[AQIReading] = []
 
         for pollutant in ("pm25", "pm10", "no2", "o3", "so2", "co"):
-            if pollutant in iaqi:
-                val = iaqi[pollutant].get("v")
-                if val is not None:
-                    readings.append(
-                        AQIReading(
-                            station_id=station_id,
-                            timestamp=ts,
-                            pollutant=pollutant,
-                            value=float(val),
-                            unit="AQI",
-                        )
-                    )
+            if pollutant not in iaqi:
+                continue
+            pollutant_data = iaqi[pollutant]
+            if not isinstance(pollutant_data, dict):
+                continue
+            val = pollutant_data.get("v")
+            if val is None:
+                continue
+            try:
+                float_val = float(val)
+            except (ValueError, TypeError):
+                logger.warning("waqi_non_numeric", station=station_id, pollutant=pollutant, raw=val)
+                continue
+            readings.append(
+                AQIReading(
+                    station_id=station_id,
+                    timestamp=ts,
+                    pollutant=pollutant,
+                    value=float_val,
+                    unit="AQI",
+                )
+            )
 
         logger.info(
             "waqi_readings",

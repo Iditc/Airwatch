@@ -1,5 +1,6 @@
 """Fetch current WAQI readings, convert AQI→ppm, store in SQLite."""
 
+import logging
 import os
 import sys
 from datetime import datetime, timezone
@@ -7,6 +8,9 @@ from pathlib import Path
 
 import httpx
 from dotenv import load_dotenv
+
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
