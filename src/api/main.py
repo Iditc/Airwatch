@@ -29,7 +29,7 @@ EVENTS_DIR = Path(__file__).parent.parent.parent / "data" / "events"
 
 
 def get_db() -> Generator[sqlite3.Connection, None, None]:
-    conn = get_connection()
+    conn = get_connection(readonly=True)
     try:
         yield conn
     finally:
@@ -339,11 +339,17 @@ async def get_anomalies() -> list[AnomalyEvent]:
     events: list[AnomalyEvent] = []
     if EVENTS_DIR.exists():
         for f in sorted(EVENTS_DIR.glob("*.json"), reverse=True):
-            data = json.loads(f.read_text(encoding="utf-8"))
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
             if not isinstance(data, list):
                 continue
             for item in data:
-                events.append(AnomalyEvent(**item))
+                try:
+                    events.append(AnomalyEvent(**item))
+                except (KeyError, ValueError, TypeError):
+                    continue
     return events
 
 

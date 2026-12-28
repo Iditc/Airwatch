@@ -22,7 +22,7 @@ st.set_page_config(page_title="AirWatch", page_icon="🌬️", layout="wide")
 
 @st.cache_data
 def load_stations() -> pd.DataFrame:
-    conn = get_connection()
+    conn = get_connection(readonly=True)
     try:
         df = pd.read_sql_query("SELECT * FROM stations", conn)
     finally:
@@ -35,7 +35,7 @@ def load_stations() -> pd.DataFrame:
 
 @st.cache_data(ttl=300)
 def load_measurements() -> pd.DataFrame:
-    conn = get_connection()
+    conn = get_connection(readonly=True)
     try:
         df = pd.read_sql_query(
             "SELECT timestamp, station_id, pollutant, value, unit FROM measurements", conn
@@ -51,7 +51,10 @@ def load_events() -> pd.DataFrame:
     events: list[dict] = []
     if EVENTS_DIR.exists():
         for f in EVENTS_DIR.glob("*.json"):
-            data = json.loads(f.read_text(encoding="utf-8"))
+            try:
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except (ValueError, OSError):
+                continue
             if isinstance(data, list):
                 events.extend(data)
     return pd.DataFrame(events) if events else pd.DataFrame()
