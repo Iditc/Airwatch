@@ -203,6 +203,63 @@ class TestLogSuppression:
             httpx_logger.removeHandler(handler)
 
 
+class TestNonFiniteValuesSkipped:
+    """NaN and infinity values from the API must be rejected."""
+
+    def test_nan_value_skipped(self, client: WAQIClient) -> None:
+        mock_response = MagicMock()
+        mock_response.json.return_value = {
+            "status": "ok",
+            "data": {
+                "iaqi": {"no2": {"v": float("nan")}, "o3": {"v": 0.040}},
+                "time": {"iso": "2026-11-30T10:00:00+02:00"},
+                "city": {"name": "Test"},
+            },
+        }
+        mock_response.raise_for_status = MagicMock()
+
+        with patch.object(client.client, "get", return_value=mock_response):
+            readings = client.get_readings("6524")
+
+        assert len(readings) == 1
+        assert readings[0].pollutant == "o3"
+
+    def test_infinity_value_skipped(self, client: WAQIClient) -> None:
+        mock_response = MagicMock()
+        mock_response.json.return_value = {
+            "status": "ok",
+            "data": {
+                "iaqi": {"no2": {"v": float("inf")}, "o3": {"v": float("-inf")}},
+                "time": {"iso": "2026-11-30T10:00:00+02:00"},
+                "city": {"name": "Test"},
+            },
+        }
+        mock_response.raise_for_status = MagicMock()
+
+        with patch.object(client.client, "get", return_value=mock_response):
+            readings = client.get_readings("6524")
+
+        assert readings == []
+
+    def test_nan_string_value_skipped(self, client: WAQIClient) -> None:
+        mock_response = MagicMock()
+        mock_response.json.return_value = {
+            "status": "ok",
+            "data": {
+                "iaqi": {"no2": {"v": "NaN"}, "pm25": {"v": 42.0}},
+                "time": {"iso": "2026-11-30T10:00:00+02:00"},
+                "city": {"name": "Test"},
+            },
+        }
+        mock_response.raise_for_status = MagicMock()
+
+        with patch.object(client.client, "get", return_value=mock_response):
+            readings = client.get_readings("6524")
+
+        assert len(readings) == 1
+        assert readings[0].pollutant == "pm25"
+
+
 class TestContextManager:
     def test_enter_returns_self(self) -> None:
         client = WAQIClient(api_token="test")

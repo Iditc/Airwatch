@@ -8,7 +8,12 @@ import httpx
 import pytest
 
 from src.data.ims_client import AQ_TO_IMS, IMSClient, _extract_reading
-from src.schemas.weather import IMSChannelReading, IMSObservation
+from src.schemas.weather import (
+    IMSChannelReading,
+    IMSDataResponse,
+    IMSObservation,
+    IMSStation,
+)
 
 
 def _obs(channels: list[dict[str, Any]], dt: str = "2026-12-28T12:00:00+02:00") -> IMSObservation:
@@ -242,6 +247,171 @@ class TestIMSClientErrorHandling:
             pytest.raises(ValueError, match="IMS_TOKEN"),
         ):
             IMSClient()
+
+
+class TestGetWeatherHistory:
+    """Test the get_weather_history high-level helper."""
+
+    @pytest.fixture()
+    def client(self) -> IMSClient:
+        with patch("src.data.ims_client._get_token", return_value="test-token"):
+            return IMSClient()
+
+    def _mock_response(self, body: Any, status: int = 200) -> httpx.Response:
+        return httpx.Response(
+            status,
+            json=body,
+            request=httpx.Request("GET", "https://api.ims.gov.il/v1/envista/test"),
+        )
+
+    def test_returns_readings_for_known_station(self, client: IMSClient) -> None:
+        body = {
+            "stationId": 23,
+            "data": [
+                {
+                    "datetime": "2026-12-27T08:00:00+02:00",
+                    "channels": [
+                        {"id": 7, "name": "TD", "value": 10.2, "status": 1, "valid": True},
+                        {"id": 4, "name": "WS", "value": 2.0, "status": 1, "valid": True},
+                    ],
+                },
+                {
+                    "datetime": "2026-12-27T08:10:00+02:00",
+                    "channels": [
+                        {"id": 7, "name": "TD", "value": 10.5, "status": 1, "valid": True},
+                    ],
+                },
+            ],
+        }
+        dt_from = datetime(2026, 12, 27)
+        dt_to = datetime(2026, 12, 28)
+        with patch.object(client, "_get", return_value=self._mock_response(body)):
+            readings = client.get_weather_history("6635", dt_from, dt_to)
+        assert len(readings) == 2
+        assert readings[0].station_id == "6635"
+        assert readings[0].temperature_c == 10.2
+        assert readings[0].wind_speed_kmh == 7.2  # 2.0 * 3.6
+        assert readings[1].temperature_c == 10.5
+
+    def test_unknown_station_returns_empty(self, client: IMSClient) -> None:
+        assert (
+            client.get_weather_history("9999", datetime(2026, 12, 27), datetime(2026, 12, 28)) == []
+        )
+
+    def test_204_returns_empty(self, client: IMSClient) -> None:
+        resp = httpx.Response(
+            204,
+            request=httpx.Request("GET", "https://api.ims.gov.il/v1/envista/test"),
+        )
+        with patch.object(client, "_get", return_value=resp):
+            readings = client.get_weather_history(
+                "6635", datetime(2026, 12, 27), datetime(2026, 12, 28)
+            )
+        assert readings == []
+
+    def test_skips_observations_without_temperature(self, client: IMSClient) -> None:
+        body = {
+            "stationId": 23,
+            "data": [
+                {
+                    "datetime": "2026-12-27T08:00:00+02:00",
+                    "channels": [
+                        {"id": 7, "name": "TD", "value": 10.2, "status": 1, "valid": True},
+                    ],
+                },
+                {
+                    "datetime": "2026-12-27T08:10:00+02:00",
+                    "channels": [
+                        {"id": 4, "name": "WS", "value": 3.0, "status": 1, "valid": True},
+                    ],
+                },
+            ],
+        }
+        with patch.object(client, "_get", return_value=self._mock_response(body)):
+            readings = client.get_weather_history(
+                "6635", datetime(2026, 12, 27), datetime(2026, 12, 28)
+            )
+        assert len(readings) == 1
+        assert readings[0].temperature_c == 10.2
+
+
+class TestIMSSchemaAliasParsing:
+    """Verify Pydantic models correctly parse camelCase API fields."""
+
+    def test_station_from_camelcase(self) -> None:
+        raw = {
+            "stationId": 178,
+            "name": "TEL AVIV COAST",
+            "shortName": "TLV COAST",
+            "location": {"latitude": 32.06, "longitude": 34.76},
+            "timebase": 10,
+            "active": True,
+            "monitors": [
+                {"channelId": 7, "name": "TD", "active": True, "units": "degC"},
+                {"channelId": 4, "name": "WS", "active": True, "units": "m/s"},
+            ],
+        }
+        station = IMSStation.model_validate(raw)
+        assert station.station_id == 178
+        assert station.short_name == "TLV COAST"
+        assert station.location.latitude == 32.06
+        assert len(station.monitors) == 2
+        assert station.monitors[0].channel_id == 7
+
+    def test_data_response_from_camelcase(self) -> None:
+        raw = {
+            "stationId": 23,
+            "data": [
+                {
+                    "datetime": "2026-12-28T12:00:00+02:00",
+                    "channels": [
+                        {"id": 1, "name": "TD", "value": 15.0, "status": 1, "valid": True},
+                    ],
+                }
+            ],
+        }
+        resp = IMSDataResponse.model_validate(raw)
+        assert resp.station_id == 23
+        assert len(resp.data) == 1
+        assert resp.data[0].channels[0].name == "TD"
+
+    def test_station_from_snake_case(self) -> None:
+        raw = {"station_id": 43, "name": "HAIFA TECHNION"}
+        station = IMSStation.model_validate(raw)
+        assert station.station_id == 43
+        assert station.active is True
+        assert station.monitors == []
+
+    def test_station_missing_optional_fields(self) -> None:
+        raw = {"stationId": 99, "name": "MINIMAL"}
+        station = IMSStation.model_validate(raw)
+        assert station.station_id == 99
+        assert station.short_name == ""
+        assert station.location.latitude is None
+
+
+class TestIMSClientContextManager:
+    """Verify the context manager opens and closes the httpx client."""
+
+    def test_enter_returns_self(self) -> None:
+        with patch("src.data.ims_client._get_token", return_value="test-token"):
+            client = IMSClient()
+        assert client.__enter__() is client
+
+    def test_exit_closes_client(self) -> None:
+        with patch("src.data.ims_client._get_token", return_value="test-token"):
+            client = IMSClient()
+        with patch.object(client.client, "close") as mock_close:
+            client.__exit__()
+            mock_close.assert_called_once()
+
+    def test_with_statement(self) -> None:
+        with (
+            patch("src.data.ims_client._get_token", return_value="test-token"),
+            IMSClient() as client,
+        ):
+            assert isinstance(client, IMSClient)
+        assert client.client.is_closed
 
 
 class TestLogSuppression:
