@@ -1,6 +1,7 @@
 """WAQI (World Air Quality Index) client for real-time AQI and PM2.5 data."""
 
 import logging
+import math
 from datetime import datetime
 from typing import Any
 
@@ -103,6 +104,9 @@ class WAQIClient:
                 float_val = float(val)
             except (ValueError, TypeError):
                 logger.warning("waqi_non_numeric", station=station_id, pollutant=pollutant, raw=val)
+                continue
+            if not math.isfinite(float_val):
+                logger.warning("waqi_non_finite", station=station_id, pollutant=pollutant, raw=val)
                 continue
             readings.append(
                 AQIReading(
