@@ -114,7 +114,8 @@ def fetch_station(token: str, waqi_id: str) -> list[dict]:
     try:
         ts = datetime.fromisoformat(ts_str)
     except (ValueError, TypeError):
-        ts = datetime.now(timezone.utc)
+        print(f"  Skipping station {waqi_id}: missing or invalid timestamp {ts_str!r}")
+        return []
 
     station_id = WAQI_TO_STATION[waqi_id]
     station_name = feed.get("city", {}).get("name", waqi_id)
@@ -130,7 +131,12 @@ def fetch_station(token: str, waqi_id: str) -> list[dict]:
         if aqi_val is None:
             continue
 
-        ppm = aqi_to_ppm(pollutant, float(aqi_val))
+        try:
+            aqi_float = float(aqi_val)
+        except (ValueError, TypeError):
+            print(f"  {station_name} | {pollutant}: skipping non-numeric AQI value {aqi_val!r}")
+            continue
+        ppm = aqi_to_ppm(pollutant, aqi_float)
         if ppm is None:
             continue
 
